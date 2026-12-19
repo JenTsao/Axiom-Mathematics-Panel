@@ -6,7 +6,7 @@
 | 项目 | 值 |
 | :--- | :--- |
 | 名称 | MathLab / Axiom Mathematics Panel |
-| 版本 | `3.8.0`（`mathlab/utils/version.py`） |
+| 版本 | `1.0.0`（`mathlab/utils/version.py`） |
 | 类型 | PySide6 (Qt for Python) 跨平台桌面应用 |
 | Python | 3.10 – 3.12（CI 矩阵）；`mypy.ini` 固定 `python_version = 3.11` |
 | 许可证 | CASAL v1.0（`LICENSE` 正文标题即 v1.0，2026-07-21；源可用，禁止 AI/ML 训练；见 §8） |
@@ -162,7 +162,7 @@ pyinstaller mathlab/build_spec.spec   # 完整版：额外收集 jupyterlab/note
 
 ```bash
 pyinstaller mathlab.spec                          # 先生成 dist/MathLab/
-iscc /DAPP_VERSION=3.8.0 installer/MathLab.iss    # 产出 dist/MathLab-3.8.0-Windows-Setup.exe
+iscc /DAPP_VERSION=1.0.0 installer/MathLab.iss    # 产出 dist/MathLab-1.0.0-Windows-Setup.exe
 ```
 
 - 版本号唯一真源是 `mathlab/utils/version.py`（CI 自动提取并传入 `APP_VERSION`；未传时占位 0.0.0，仅供语法验证）。

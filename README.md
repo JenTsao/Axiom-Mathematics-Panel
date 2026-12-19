@@ -2,7 +2,7 @@
   <img src="https://img.shields.io/badge/license-CASAL%20v1.0-blue.svg" alt="License">
   <img src="https://img.shields.io/badge/python-3.10+-brightgreen.svg" alt="Python">
   <img src="https://img.shields.io/badge/PySide6-6.5+-red.svg" alt="PySide6">
-  <img src="https://img.shields.io/badge/version-3.8.0-orange.svg" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.0.0-orange.svg" alt="Version">
   <img src="https://img.shields.io/badge/tests-695%20passed-brightgreen.svg" alt="Tests">
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" alt="Platform">
 </p>
@@ -364,11 +364,11 @@ pre-commit install
 
 #### 方式二：使用预编译包
 
-从 [Releases](https://github.com/jencaoking/Axiom-Mathematics-Panel/releases) 页面下载对应平台的安装包（以 v3.8.0 为例）：
+从 [Releases](https://github.com/jencaoking/Axiom-Mathematics-Panel/releases) 页面下载对应平台的安装包（以 v1.0.0 为例）：
 
-- **Windows**：安装程序 `MathLab-3.8.0-Windows-Setup.exe`（推荐，含中文/英文安装向导与许可协议页），或便携包 `MathLab-v3.8.0-Windows.zip`（解压即用）
-- **macOS**：`MathLab-v3.8.0-macOS.zip`（解压后将 MathLab.app 拖入「应用程序」）
-- **Linux**：`MathLab-v3.8.0-Linux.tar.gz`（解压后运行 `MathLab/MathLab`）
+- **Windows**：安装程序 `MathLab-1.0.0-Windows-Setup.exe`（推荐，含中文/英文安装向导与许可协议页），或便携包 `MathLab-v1.0.0-Windows.zip`（解压即用）
+- **macOS**：`MathLab-v1.0.0-macOS.zip`（解压后将 MathLab.app 拖入「应用程序」）
+- **Linux**：`MathLab-v1.0.0-Linux.tar.gz`（解压后运行 `MathLab/MathLab`）
 
 ### 启动应用
 
@@ -938,7 +938,7 @@ python -m nuitka --standalone --enable-plugin=pyside6 mathlab/main.py
 
 ### 版本历史
 
-当前版本 **3.8.0**（`mathlab/utils/version.py` 是唯一真源）。逐版本变更不在此累加——
+当前版本 **1.0.0**（`mathlab/utils/version.py` 是唯一真源）。逐版本变更不在此累加——
 那只会让文档和代码越拖越远，请直接用：
 
 ```bash
@@ -946,7 +946,7 @@ git log --oneline
 gh release list
 ```
 
-> 注意：GitHub Releases 目前停在 **v3.7.8**，3.8.0 尚未发布（`v3.8` 这个标签名不匹配发布流水线的触发规则，已修正为 glob 兼容写法）。
+> 注意：发布流水线 `release.yml` 只匹配 `v*.*.*` 形式的标签（如 `v1.0.0`），两段式标签不会触发自动发布；当前版本号以 `mathlab/utils/version.py`（1.0.0）为准。
 
 ### 未来规划
 
@@ -1055,7 +1055,7 @@ MathLab 受益于以下卓越的开源项目与框架：
 @software{mathlab_jupyter,
   title  = {MathLab (Axiom): Interactive Mathematics, AI and 3D Teaching Software},
   author = {MathLab Team},
-  version = {3.8.0},
+  version = {1.0.0},
   year   = {2026},
   url    = {https://github.com/jencaoking/Axiom-Mathematics-Panel}
 }

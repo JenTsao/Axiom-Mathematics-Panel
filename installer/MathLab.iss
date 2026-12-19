@@ -1,7 +1,7 @@
 ; MathLab Windows 安装包脚本（Inno Setup 6.3+，建议 6.5）
 ;
 ; 前置：先在仓库根执行 pyinstaller mathlab.spec 生成 dist\MathLab\
-; 编译：iscc /DAPP_VERSION=3.8.0 installer\MathLab.iss
+; 编译：iscc /DAPP_VERSION=1.0.0 installer\MathLab.iss
 ;   CI（release.yml）会从 mathlab/utils/version.py 提取版本号传入 APP_VERSION；
 ;   未传时回退 0.0.0，仅用于本地语法验证。
 ; 产物：dist\MathLab-<版本>-Windows-Setup.exe
