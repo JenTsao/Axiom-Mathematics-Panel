@@ -7,6 +7,7 @@
 """
 
 import json
+from typing import Any
 
 import pytest
 
@@ -35,8 +36,8 @@ class _FakeSignal:
 class _ScriptedWorker:
     """按脚本同步回放模型响应的工作线程替身。"""
 
-    created = []
-    script = []
+    created: list["_ScriptedWorker"] = []
+    script: list[dict[str, Any]] = []
 
     def __init__(self, client, model, messages, tools=None):
         self.messages = messages
