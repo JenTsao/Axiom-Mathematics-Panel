@@ -1,0 +1,85 @@
+/* ── 70_shell.qss：P2 App Shell（mathlab/ui/shell）─────────────────────────────
+   ActivityBar / Sidebar / WorkspaceStack / BottomPanel / Inspector 五区布局。
+   颜色 100% 走 token 占位符，三主题自适应；只用具名选择器，不写裸 QWidget。 */
+
+QWidget#mlAppShell {
+    background-color: ${bg_base};
+}
+
+/* ── Activity Bar ──────────────────────────────────────────────────────── */
+QFrame#mlActivityBar {
+    background-color: ${bg_surface};
+    border-right: 1px solid ${border_subtle};
+}
+QToolButton#mlActivityButton {
+    background-color: transparent;
+    color: ${fg_secondary};
+    border: none;
+    border-left: 2px solid transparent;
+    border-radius: 0px;
+    padding: 8px 10px;
+    text-align: left;
+    font-size: 12px;
+}
+QToolButton#mlActivityButton:hover {
+    background-color: ${bg_hover};
+    color: ${fg_primary};
+}
+QToolButton#mlActivityButton:checked {
+    background-color: ${bg_selected};
+    color: ${fg_primary};
+    border-left: 2px solid ${accent_base};
+}
+QToolButton#mlActivityButton:focus {
+    border-left: 2px solid ${border_focus};
+}
+
+/* ── 中央工作区堆栈 ────────────────────────────────────────────────────── */
+QStackedWidget#mlWorkspaceStack {
+    background-color: ${bg_base};
+    border: none;
+}
+
+/* ── 三侧标签面板 ──────────────────────────────────────────────────────── */
+QWidget#mlShellSidebar {
+    background-color: ${bg_surface};
+    border-right: 1px solid ${border_subtle};
+}
+QWidget#mlShellInspector {
+    background-color: ${bg_surface};
+    border-left: 1px solid ${border_subtle};
+}
+QWidget#mlShellBottom {
+    background-color: ${bg_surface};
+    border-top: 1px solid ${border_subtle};
+}
+
+QTabWidget#mlShellSidebarTabs::pane,
+QTabWidget#mlShellInspectorTabs::pane,
+QTabWidget#mlShellBottomTabs::pane {
+    border: none;
+    border-radius: 0px;
+    background-color: ${bg_surface};
+}
+QTabWidget#mlShellSidebarTabs QTabBar::tab,
+QTabWidget#mlShellInspectorTabs QTabBar::tab,
+QTabWidget#mlShellBottomTabs QTabBar::tab {
+    padding: 6px 12px;
+    font-size: 12px;
+}
+QTabWidget#mlShellSidebarTabs QTabBar::tab:selected,
+QTabWidget#mlShellInspectorTabs QTabBar::tab:selected,
+QTabWidget#mlShellBottomTabs QTabBar::tab:selected {
+    color: ${fg_primary};
+    border-bottom: 2px solid ${accent_base};
+}
+
+/* ── 分隔器 ────────────────────────────────────────────────────────────── */
+QSplitter#mlShellSplitter::handle:horizontal {
+    width: 1px;
+    background-color: ${border_subtle};
+}
+QSplitter#mlShellVerticalSplitter::handle:vertical {
+    height: 1px;
+    background-color: ${border_subtle};
+}

@@ -113,6 +113,9 @@ class MainWindow(
         # 不符时回落默认布局（含 Tab 序 + 面板可见性）
         restore_session(self)
 
+        # P2 App Shell：按配置 ui_shell_mode 决定是否启用现代外壳（默认 classic）
+        self._init_ui_shell()
+
         self.current_project = None
 
         self.active_workers = set()

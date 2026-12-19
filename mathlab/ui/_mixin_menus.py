@@ -107,6 +107,10 @@ class MenusMixin:
         self.reset_layout_action = QAction(t("view.reset_layout"), self)
         self.reset_layout_action.setObjectName("reset_layout_action")
 
+        self.modern_shell_action = QAction(t("view.modern_shell"), self)
+        self.modern_shell_action.setObjectName("modern_shell_action")
+        self.modern_shell_action.setCheckable(True)
+
         self.theme_action = QAction(t("main_window.theme"), self)
         self.language_action = QAction(t("main_window.language"), self)
 
@@ -119,6 +123,7 @@ class MenusMixin:
         self.view_menu.addAction(self.notebook_action)
         self.view_menu.addAction(self.function_explorer_action)
         self.view_menu.addSeparator()
+        self.view_menu.addAction(self.modern_shell_action)
         self.view_menu.addAction(self.reset_layout_action)
         self.view_menu.addAction(self.theme_action)
         self.view_menu.addAction(self.language_action)
@@ -212,6 +217,7 @@ class MenusMixin:
         self.language_action.triggered.connect(self.show_language_dialog)
         self.preferences_action.triggered.connect(self.show_preferences_dialog)
         self.reset_layout_action.triggered.connect(self.reset_default_layout)
+        self.modern_shell_action.triggered.connect(self.set_modern_shell)
 
         self.ai_scatter_action.triggered.connect(lambda: self.toggle_ai_tools_panel(True))
         self.ai_cluster_action.triggered.connect(lambda: self.toggle_ai_tools_panel(True))

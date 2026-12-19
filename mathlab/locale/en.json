@@ -549,7 +549,8 @@
     "matrix_summary_hint": "matrix (large, showing summary only)"
   },
   "view": {
-    "reset_layout": "Reset Default Layout"
+    "reset_layout": "Reset Default Layout",
+    "modern_shell": "Modern Shell (App Shell)"
   },
   "tools": {
     "signal_lab": "Signal Processing Lab (FFT)",

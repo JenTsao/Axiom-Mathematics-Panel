@@ -38,6 +38,8 @@ _DEFAULT_CONFIG: Dict[str, Any] = {
     "enable_file_memory": True,
     # 自动保存间隔（分钟），AutoSaver 读取此值；偏好设置的 autosave_interval 与此同源
     "autosave_interval": 5,
+    # P2 App Shell 布局模式："classic"（经典 Dock/Tab，默认）或 "modern"（现代外壳）
+    "ui_shell_mode": "classic",
     "sandbox": {
         "timeout": 30,
         "memory_limit_mb": 256,

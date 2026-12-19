@@ -14,6 +14,7 @@
      40_overlays.qss          §5 Toast
      50_panel_components.qss  §6 B3 面板组件
      60_components.qss        P1 基础组件库（ui/components）
+     70_shell.qss             P2 App Shell（ui/shell 五区布局）
    ═══════════════════════════════════════════════════════════════════════════ */
 
 /* ═══════ §0 Base — 顶层容器（唯一兜底；不使用裸 QWidget 选择器） ═══════ */

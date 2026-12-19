@@ -28,6 +28,9 @@ except ImportError:
     JupyterPanel = None
     JupyterManager = None
 
+from mathlab.ui.session_state import restore_shell_session
+from mathlab.ui.shell import disable_modern_shell, enable_modern_shell
+from mathlab.utils.config_manager import get_config, update_config
 from mathlab.utils.i18n_manager import t
 from mathlab.utils.logger import get_logger
 
@@ -246,6 +249,48 @@ class UISetupMixin:
         self._toggle_widget(self.notebook, visible, raise_first=True)
 
     # ─────────────────────────────────────────────────────────────────────
+    # P2 App Shell（现代外壳模式）
+    # ─────────────────────────────────────────────────────────────────────
+    def _init_ui_shell(self) -> None:
+        """启动时按配置 ``ui_shell_mode`` 决定是否启用现代外壳（默认经典布局）。"""
+        try:
+            mode = get_config("ui_shell_mode", "classic")
+            self.set_modern_shell(mode == "modern", persist=False)
+        except Exception as e:
+            logger.error("初始化 UI 外壳模式失败: %s", e, exc_info=True)
+
+    def set_modern_shell(self, enabled: bool, persist: bool = True) -> bool:
+        """在经典布局与现代 App Shell 之间切换；返回是否处于目标模式。"""
+        enabled = bool(enabled)
+        current = getattr(self, "shell", None) is not None
+        if enabled == current:
+            self._sync_shell_action(enabled)
+            return True
+        try:
+            if enabled:
+                ok = enable_modern_shell(self) is not None
+            else:
+                ok = disable_modern_shell(self)
+        except Exception as e:
+            logger.error("切换 UI 外壳模式失败: %s", e, exc_info=True)
+            ok = False
+        if not ok:
+            self._sync_shell_action(current)
+            return False
+        if enabled:
+            restore_shell_session(self)
+        self._sync_shell_action(enabled)
+        if persist:
+            update_config({"ui_shell_mode": "modern" if enabled else "classic"})
+        return True
+
+    def _sync_shell_action(self, enabled: bool) -> None:
+        """同步 View 菜单勾选态（不触发 triggered 信号）。"""
+        action = getattr(self, "modern_shell_action", None)
+        if action is not None and action.isChecked() != enabled:
+            action.setChecked(enabled)
+
+    # ─────────────────────────────────────────────────────────────────────
     # ECharts 图表串联棕函数
     # ─────────────────────────────────────────────────────────────────────
     def add_dynamic_panel(self, panel_name: str, widget, icon=None):
@@ -256,5 +301,9 @@ class UISetupMixin:
         self.addDockWidget(Qt.RightDockWidgetArea, dock)
         if hasattr(self, "ai_tools_panel"):
             self.tabifyDockWidget(self.ai_tools_panel, dock)
-        dock.show()
+        if getattr(self, "shell", None) is not None:
+            # P2：现代外壳激活时经典 Dock 区整体隐藏，新动态面板先不弹出
+            dock.hide()
+        else:
+            dock.show()
         return dock

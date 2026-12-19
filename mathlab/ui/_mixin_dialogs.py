@@ -173,21 +173,22 @@ class DialogsMixin:
         if hasattr(self, "central_tabs"):
             # R-08：Tab 序已调整为 画板 → Notebook → Mini GeoGebra → Jupyter，
             # 用 widget 反查 index，避免硬编码页序（R-23：4 个中央 Tab 全部刷新）
-            self.central_tabs.setTabText(
-                self.central_tabs.indexOf(self.central_widget), t("main_window.geometry_tools") or "Geometry Canvas"
+            # P2：现代外壳激活时 Tab 页已迁出 central_tabs，indexOf 返回 -1，需跳过
+            tab_titles = (
+                (self.central_widget, t("main_window.geometry_tools") or "Geometry Canvas"),
+                (self.notebook, t("notebook.title") or "Interactive Notebook"),
             )
-            self.central_tabs.setTabText(
-                self.central_tabs.indexOf(self.notebook), t("notebook.title") or "Interactive Notebook"
-            )
-            # R-23：补齐其余两个中央 Tab，此前只刷了 2 个
             if getattr(self, "geogebra_panel", None) is not None:
-                self.central_tabs.setTabText(
-                    self.central_tabs.indexOf(self.geogebra_panel), t("main_window.mini_geogebra")
-                )
+                tab_titles += ((self.geogebra_panel, t("main_window.mini_geogebra")),)
             if getattr(self, "jupyter_workspace", None) is not None:
-                self.central_tabs.setTabText(
-                    self.central_tabs.indexOf(self.jupyter_workspace), t("main_window.jupyter_workspace")
-                )
+                tab_titles += ((self.jupyter_workspace, t("main_window.jupyter_workspace")),)
+            for widget, title in tab_titles:
+                index = self.central_tabs.indexOf(widget)
+                if index >= 0:
+                    self.central_tabs.setTabText(index, title)
+
+        if getattr(self, "shell", None) is not None and hasattr(self.shell, "retranslate_ui"):
+            self.shell.retranslate_ui()
 
         if hasattr(self, "notebook") and hasattr(self.notebook, "retranslate_ui"):
             self.notebook.retranslate_ui()
@@ -233,6 +234,7 @@ class DialogsMixin:
         self.about_action.setText(t("main_window.about"))
 
         self.reset_layout_action.setText(t("view.reset_layout"))
+        self.modern_shell_action.setText(t("view.modern_shell"))
 
         self.select_action.setText(t("main_window.select"))
         self.select_action.setToolTip(f"{t('main_window.select')} (Esc)")

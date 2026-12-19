@@ -549,7 +549,8 @@
     "algebra_title": "代数区 (Algebra)"
   },
   "view": {
-    "reset_layout": "恢复默认布局"
+    "reset_layout": "恢复默认布局",
+    "modern_shell": "现代外壳（App Shell）"
   },
   "tools": {
     "signal_lab": "信号处理实验室 (FFT)",

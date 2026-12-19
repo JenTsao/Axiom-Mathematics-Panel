@@ -145,6 +145,7 @@ def test_qss_template_split_layout():
         "40_overlays.qss",
         "50_panel_components.qss",
         "60_components.qss",
+        "70_shell.qss",
     ]
     assert tuple(list_qss_template_files()) == QSS_TEMPLATE_FILES
     assert Path(QSS_TEMPLATE_FILE).is_file(), "兼容别名 QSS_TEMPLATE_FILE 应指向存在的模板"
@@ -166,6 +167,7 @@ def test_render_qss_merges_all_files_without_residue(theme):
         "QFrame#toastCard",  # 40_overlays
         "QLabel#floatingBubbleLabel",  # 50_panel_components
         "QFrame#mlCard",  # 60_components
+        "QFrame#mlActivityBar",  # 70_shell
     ):
         assert marker in qss, f"{theme} 渲染结果缺少 {marker}"
 

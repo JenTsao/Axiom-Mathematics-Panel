@@ -327,7 +327,7 @@ def _init_engines(self):
 
 * app 级 `setStyleSheet` 全仓**只有 1 处**：`theme_manager.py:193`；`main.py` 与 `_mixin_ui_setup.load_stylesheet()`
   的注入已删除，`load_stylesheet()` 本身连同 `qss.replace("#13131A", …)` 那套失效逻辑一起消失了。
-* QSS 是**多文件模板**（`mathlab/ui/qss/*.qss`，7 个文件：`00_base` / `10_shell` / `20_pages` / `30_panels` / `40_overlays` / `50_panel_components` / `60_components`，**0 个硬编码 HEX**、`${token}` 占位符），由 `render_qss()` 按文件名排序拼接后渲染一次注入；新增/拆分模板必须同步 `mathlab.spec` 与 `mathlab/build_spec.spec` 的 datas。
+* QSS 是**多文件模板**（`mathlab/ui/qss/*.qss`，8 个文件：`00_base` / `10_shell` / `20_pages` / `30_panels` / `40_overlays` / `50_panel_components` / `60_components` / `70_shell`，**0 个硬编码 HEX**、`${token}` 占位符），由 `render_qss()` 按文件名排序拼接后渲染一次注入；新增/拆分模板必须同步 `mathlab.spec` 与 `mathlab/build_spec.spec` 的 datas。
 * `set_theme()` 的顺序：accent 覆写 → `QPalette` → 渲染 → 注入 → 持久化 → 发信号。
 
 规则：
@@ -356,6 +356,7 @@ def _init_engines(self):
 * 新增色值 → 先加到 `THEME_TOKENS`（三主题各一份），再在 QSS 中用 `${token}` 引用；不允许只加单主题。
 * QSS 模板的加载链路只有 `theme_manager.set_theme()` 一处，**不要**再新增第二处 app 级或窗口级注入（§10 T-2 已闭环，别把它改回来）。
 * P1 新增基础组件库：`mathlab/ui/components/`（`Card` / `SectionHeader` / `Badge` / `EmptyState` / `LoadingState` / `Field` / `IconButton` / `SegmentedControl` / `ListRow`），样式只写在 `ui/qss/60_components.qss` 的 `ml*` 命名空间，Python 侧零内联样式、零硬编码色值。
+* P2 新增 App Shell：`mathlab/ui/shell/`（`ActivityBar` / `WorkspaceStack` / `SidebarPanel` / `BottomPanel` / `InspectorPanel` / `AppShell` + `adapters` 经典↔现代布局适配），样式只写在 `ui/qss/70_shell.qss` 的 `mlShell*` / `mlActivity*` 命名空间；布局模式由配置 `ui_shell_mode`（`classic` 默认 / `modern`）与 View 菜单「现代外壳」动作控制，经典布局与 7 Dock / 4 中央 Tab 契约保持不变。
 * WebEngine 页面（Omni-Bar / Monaco / Jupyter / ECharts）的主题统一走 `mathlab/utils/theme_bridge.py`（`--ml-*` CSS 变量 + `__mathlabApplyTheme` 钩子），Qt 侧用 `mathlab/ui/web_theme.py` 推送；不要再往这些页面里写死色值。
 
 ### 5.3 面板 / Dock 规范
@@ -522,8 +523,9 @@ QTimer.singleShot(0, self._deferred_init)   # AI 集成 / ECharts 绑定 / REPL 
 | 我想… | 去看 |
 | :--- | :--- |
 | 改主题 / 配色 | `mathlab/utils/theme_tokens.py`（`THEME_TOKENS`，真源）+ `theme_manager.py`（`set_theme`、`get_theme_colors`；`THEMES` 只是派生兼容视图） |
-| 改全局样式 | `mathlab/ui/qss/*.qss`（`00_base` … `60_components`）+ `theme_manager.set_theme()` |
+| 改全局样式 | `mathlab/ui/qss/*.qss`（`00_base` … `70_shell`）+ `theme_manager.set_theme()` |
 | 用基础组件 | `mathlab/ui/components/` + `mathlab/ui/qss/60_components.qss`（token 驱动，零内联样式） |
+| 改 App Shell / 布局切换 | `mathlab/ui/shell/`（`AppShell`、`adapters`）+ `ui/qss/70_shell.qss` + 配置 `ui_shell_mode` |
 | 改 WebEngine 页面主题 | `mathlab/utils/theme_bridge.py`（`--ml-*` 变量）+ `mathlab/ui/web_theme.py` |
 | 加面板 / Dock | `mathlab/ui/_mixin_ui_setup.py`（`setup_docks`、`add_dynamic_panel`） |
 | 加菜单 / 工具栏 | `mathlab/ui/_mixin_menus.py` |

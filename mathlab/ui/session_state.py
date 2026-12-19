@@ -9,6 +9,11 @@ Key 规范（§5.3）：
 ``window/schemaVersion`` ``window/geometry`` ``window/state``
 ``docks/<objectName>/visible`` ``central/lastTabIndex`` ``canvas/whitePaper``
 ``session/firstRun``
+
+P2 起 schemaVersion 升到 2：仅当 ``win.shell``（现代 App Shell）存在时额外
+读写 ``shell/workspace`` ``shell/sidebarTab`` ``shell/inspectorTab``
+``shell/bottomTab`` 四个会话键；经典布局与无 shell 的宿主（含测试桩）
+不会产生这些键，保持原有 key 集合不变。
 """
 
 from __future__ import annotations
@@ -24,7 +29,7 @@ logger = get_logger(__name__)
 ORG = "MathLab"
 APP = "MathLab"
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # ── Key 常量（共享知识，见 §10） ────────────────────────────────────────────
 KEY_SCHEMA_VERSION = "window/schemaVersion"
@@ -34,10 +39,18 @@ KEY_DOCK_VISIBLE = "docks/{name}/visible"
 KEY_LAST_TAB = "central/lastTabIndex"
 KEY_WHITE_PAPER = "canvas/whitePaper"
 KEY_FIRST_RUN = "session/firstRun"
+# P2 App Shell 专属会话键（仅 win.shell 存在时读写）
+KEY_SHELL_WORKSPACE = "shell/workspace"
+KEY_SHELL_SIDEBAR_TAB = "shell/sidebarTab"
+KEY_SHELL_INSPECTOR_TAB = "shell/inspectorTab"
+KEY_SHELL_BOTTOM_TAB = "shell/bottomTab"
 
 # 首启默认布局中「核心可见」的 Dock objectName（§5.5 / R-15）
-_DEFAULT_VISIBLE_DOCKS = ("dockAlgebra", "dockProperties", "dockConsole", "dockAlgoVis", "dockAITools")
-_DEFAULT_HIDDEN_DOCKS = ("dockMathConsole", "dockFunctionExplorer")
+DEFAULT_VISIBLE_DOCKS = ("dockAlgebra", "dockProperties", "dockConsole", "dockAlgoVis", "dockAITools")
+DEFAULT_HIDDEN_DOCKS = ("dockMathConsole", "dockFunctionExplorer")
+# 兼容既有私有引用
+_DEFAULT_VISIBLE_DOCKS = DEFAULT_VISIBLE_DOCKS
+_DEFAULT_HIDDEN_DOCKS = DEFAULT_HIDDEN_DOCKS
 
 
 def make_settings() -> QSettings:
@@ -80,7 +93,18 @@ def save_session(win: QMainWindow) -> None:
             if name:
                 settings.setValue(KEY_DOCK_VISIBLE.format(name=name), dock.isVisible())
 
-        settings.setValue(KEY_LAST_TAB, win.central_tabs.currentIndex())
+        shell = getattr(win, "shell", None)
+        if shell is not None:
+            # P2：仅现代外壳激活时写入 shell 专属会话键
+            settings.setValue(KEY_SHELL_WORKSPACE, shell.workspace_stack.current_key() or "")
+            settings.setValue(KEY_SHELL_SIDEBAR_TAB, shell.sidebar.current_key() or "")
+            settings.setValue(KEY_SHELL_INSPECTOR_TAB, shell.inspector.current_key() or "")
+            settings.setValue(KEY_SHELL_BOTTOM_TAB, shell.bottom_panel.current_key() or "")
+            snapshot = getattr(shell, "classic_snapshot", None)
+            last_tab = snapshot.central_index if snapshot is not None else win.central_tabs.currentIndex()
+        else:
+            last_tab = win.central_tabs.currentIndex()
+        settings.setValue(KEY_LAST_TAB, last_tab)
         settings.setValue(KEY_FIRST_RUN, False)
         settings.sync()
         logger.debug("会话状态已保存")
@@ -120,6 +144,9 @@ def restore_session(win: QMainWindow) -> bool:
         if 0 <= last_tab < win.central_tabs.count():
             win.central_tabs.setCurrentIndex(last_tab)
 
+        if getattr(win, "shell", None) is not None:
+            restore_shell_session(win)
+
         logger.debug("会话状态已恢复")
         return True
     except Exception as e:
@@ -137,7 +164,40 @@ def reset_session(win: QMainWindow) -> None:
     except Exception as e:
         logger.warning("清除会话数据失败: %s", e)
     _apply_default_layout(win)
+    shell = getattr(win, "shell", None)
+    if shell is not None:
+        # 现代外壳下「恢复默认布局」把工作区与三侧标签页重置到首个页面
+        shell.reset_to_defaults()
     logger.info("已恢复默认布局")
+
+
+def restore_shell_session(win: QMainWindow) -> bool:
+    """把持久化的 shell 页签选择应用到 ``win.shell``。
+
+    仅在 ``win.shell`` 存在时读写 shell 专属 key；无 shell 的经典布局宿主
+    直接返回 False，不会触碰 QSettings。
+    """
+    shell = getattr(win, "shell", None)
+    if shell is None:
+        return False
+    try:
+        settings = make_settings()
+        if settings.value(KEY_SCHEMA_VERSION, -1, type=int) != SCHEMA_VERSION:
+            return False
+        targets = (
+            (KEY_SHELL_WORKSPACE, shell.set_workspace),
+            (KEY_SHELL_SIDEBAR_TAB, shell.sidebar.set_current),
+            (KEY_SHELL_INSPECTOR_TAB, shell.inspector.set_current),
+            (KEY_SHELL_BOTTOM_TAB, shell.bottom_panel.set_current),
+        )
+        for key, setter in targets:
+            value = settings.value(key, "", type=str)
+            if value:
+                setter(value)
+        return True
+    except Exception as e:
+        logger.warning("恢复 shell 会话失败: %s", e)
+        return False
 
 
 def _apply_default_layout(win: QMainWindow) -> None:
@@ -155,6 +215,10 @@ def _apply_default_layout(win: QMainWindow) -> None:
         x = avail.x() + (avail.width() - width) // 2
         y = avail.y() + (avail.height() - height) // 2
         win.setGeometry(x, y, width, height)
+
+    # P2：现代外壳激活时经典 Dock 区整体隐藏，不能在这里把它们重新显示出来
+    if getattr(win, "shell", None) is not None:
+        return
 
     # Dock 默认显隐（前置条件：setup_docks() 已为每个 QDockWidget 补 objectName）
     dock_map = {

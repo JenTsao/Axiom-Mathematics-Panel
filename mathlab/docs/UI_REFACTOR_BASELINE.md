@@ -182,7 +182,8 @@ pytest -m "not slow and not e2e"                                                
 
 | 文件 | 行数 | 备注 |
 | :--- | ---: | :--- |
-| `mathlab/ui/qss/`（7 个模板文件） | 1791 | P1 起由原 `styles.qss`（1562 行）拆分：`00_base` / `10_shell` / `20_pages` / `30_panels` / `40_overlays` / `50_panel_components` / `60_components`（组件库） |
+| `mathlab/ui/qss/`（8 个模板文件） | 1804 | P1 起由原 `styles.qss`（1562 行）拆分：`00_base` / `10_shell` / `20_pages` / `30_panels` / `40_overlays` / `50_panel_components` / `60_components`（组件库）；P2 新增 `70_shell`（App Shell 五区布局） |
+| `mathlab/ui/shell/`（9 个文件） | 613 | P2 App Shell：`activity_bar` / `workspace_stack` / `tabbed_panel` / `sidebar_panel` / `bottom_panel` / `inspector_panel` / `app_shell` / `adapters` / `__init__` |
 | `mathlab/ui/canvas.py` | 1541 | 画布 + 交互 + 绘制 + 主题重刷 + 动画执行，单文件最重 |
 | `mathlab/ui/ai_tools_panel.py` | 1263 | AI 对话 + 拟合/聚类/识别 + 草稿工具 + 多处 `window()` 访问宿主 |
 | `mathlab/ui/preferences_dialog.py` | 797 | 偏好设置多页 + 10 个信号 |
@@ -261,8 +262,47 @@ P0 阶段只**记录不改动**；后续按 P2/P3 处理：
 P1 底座补充守护：`mathlab/tests/unit/test_p1_ui_foundation.py`（26 条）—— 覆盖 P1 新增 token、QSS 多文件模板、
 Web 主题桥与 9 个基础组件（含三主题组件画廊截图 `test-results/ui-baseline/p1_components_*.png`）。
 
+P2 App Shell 补充守护：`mathlab/tests/unit/test_p2_app_shell.py`（16 条）—— 覆盖外壳组件、经典↔现代外壳
+适配器（含真实 `UISetupMixin` 面板装配）、`ui_shell_mode` 配置与 View 菜单切换、真实 `MainWindow` 切换与
+`retranslate_ui`、`session_state` v2 shell 键读写/v1 回落、`70_shell.qss` 三主题选择器与外壳模块零内联样式约束。
+
 更新流程：
 
 1. 有意修改外壳 / 依赖 / 主题行为 → 同一 PR 更新 `test_p0_ui_baseline.py` 顶部常量与本文档对应表格；
 2. 新增静态 Dock 或中央 Tab → 同时更新 `DOCK_CONTRACT` / `CENTRAL_TAB_CONTRACT` + §2 表 + `session_state._DEFAULT_VISIBLE_DOCKS`（若涉及默认显隐）；
 3. 新增面板 `window()/parent()` 依赖 → 更新 `HOST_DEPENDENCY_BASELINE` + §3.1 表，并在 PR 描述中说明为何不能通过 `PanelContext` 注入替代。
+
+---
+
+## 7. P2 App Shell 交付记录（2026-12-19）
+
+P2 在**不改变 P0 经典布局默认行为**的前提下，新增可切换的现代外壳（App Shell）：
+
+| 区域 | 组件（`mathlab/ui/shell/`） | 承载内容（来自经典布局） |
+| :--- | :--- | :--- |
+| Activity Bar | `ActivityBar`（`mlActivityBar`，互斥 `mlActivityButton`） | 工作区切换：画布 / 笔记本 / Mini GeoGebra / Jupyter / AI 工具内容 |
+| WorkspaceStack | `WorkspaceStack`（`mlWorkspaceStack`） | `central_widget` / `notebook` / `geogebra_panel` / `jupyter_workspace` / `ai_tools_panel` 内容 |
+| Sidebar | `SidebarPanel`（`mlShellSidebar`） | `algebra_panel` / `function_explorer` 内容 |
+| Inspector | `InspectorPanel`（`mlShellInspector`） | `properties_panel` / `algo_vis_panel` 内容 |
+| BottomPanel | `BottomPanel`（`mlShellBottom`） | `console` / `math_console` 内容 |
+
+切换与持久化：
+
+- 配置键 `ui_shell_mode`（`utils/config_manager._DEFAULT_CONFIG`，默认 `"classic"`，可选 `"modern"`）；
+  启动时 `MainWindow.__init__` 在 `restore_session()` 后调 `UISetupMixin._init_ui_shell()`。
+- `View` 菜单新增可勾选动作「现代外壳（App Shell）」（`view.modern_shell`），
+  经 `UISetupMixin.set_modern_shell()` 调 `shell.adapters.enable_modern_shell()` /
+  `disable_modern_shell()`，并 `update_config({"ui_shell_mode": ...})` 持久化。
+- 适配器只迁移面板**内容控件**（`QDockWidget` 内的内容 / 中央 Tab 页），宿主属性
+  （`algebra_panel`、`console`、`central_widget` 等）、信号接线与面板对象保持不变；
+  经典 Dock 整体隐藏但保留存活。切回经典时按 `ClassicSnapshot` 还原中央 Tab 顺序 / 标题 /
+  当前页、Dock 内容与 `restoreState()` 停靠状态（若会话在 modern 模式下保存导致 Dock 全隐藏，
+  回落默认显隐）。重复切换会重建新的 `AppShell` 实例。
+- 样式：`ui/qss/70_shell.qss`（token 占位符，三主题自适应，零硬编码色值）。
+- 会话：`session_state.SCHEMA_VERSION` 1 → 2；仅当 `win.shell` 存在时读写
+  `shell/workspace` / `shell/sidebarTab` / `shell/inspectorTab` / `shell/bottomTab`，
+  经典布局与测试桩的 key 集合不变；v1 会话回落默认布局。
+- 已知限制（留待后续）：现代外壳下活动 Dock 的经典显隐被冻结；modern 模式期间由插件新建的
+  动态面板会先隐藏、切回经典后按停靠状态恢复；工作区控件仍为首屏全量构造，尚未做惰性装载。
+
+守护：`mathlab/tests/unit/test_p2_app_shell.py`（16 条），P0/P1 全部既有用例保持通过。
