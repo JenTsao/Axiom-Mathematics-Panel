@@ -10,12 +10,15 @@ regex = '''"ai_api_key"\s*:\s*"([^"]+)"'''
 paths = ['''mathlab/settings\.json$''']
 tags = ["key", "mathlab"]
 
-[allowlist]
-description = "Allow test fixtures, placeholders, and documentation examples"
+[[allowlists]]
+description = "Allow test fixtures, placeholders, documentation examples and vendored third-party bundles"
 paths = [
   '''mathlab/tests/.*''',
   '''AGENTS\.md$''',
   '''README\.md$''',
+  # Monaco Editor 是随仓库分发的第三方压缩产物，压缩 JS 中的高熵标识符会被
+  # generic-api-key 误报（8.30.1 曾在 editor.main.js 命中），不扫描该目录。
+  '''mathlab/resources/monaco-editor/.*''',
 ]
 regexes = [
   '''sk-\.\.\.''',
