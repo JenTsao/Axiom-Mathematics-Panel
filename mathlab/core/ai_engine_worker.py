@@ -17,11 +17,22 @@ import importlib
 import json
 import uuid
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from mathlab.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+if TYPE_CHECKING:
+    # 以下符号由 _ensure_openai() 在第一次访问时懒加载并写入模块全局。
+    # 仅在类型检查期声明，运行时不创建属性，保持 PEP 562 __getattr__ 的惰性导入行为。
+    OPENAI_AVAILABLE: bool
+    OpenAI: Any
+    APIConnectionError: Any
+    APIStatusError: Any
+    APITimeoutError: Any
+    AuthenticationError: Any
+    RateLimitError: Any
 
 # --- Qt / OpenAI 兼容层（全仓唯一一处，别处请从本模块 import） ----------------
 # 项目 GUI 绑定是 PySide6，必须优先加载：若同机装有 PyQt5 而本模块先选了它，
@@ -88,9 +99,9 @@ def _ensure_openai() -> None:
         OPENAI_AVAILABLE = True
     except ImportError:
         OPENAI_AVAILABLE = False
-        OpenAI = object  # type: ignore[assignment, misc]
-        AuthenticationError = APIConnectionError = Exception  # type: ignore[assignment, misc]
-        APIStatusError = APITimeoutError = RateLimitError = Exception  # type: ignore[assignment, misc]
+        OpenAI = object
+        AuthenticationError = APIConnectionError = Exception
+        APIStatusError = APITimeoutError = RateLimitError = Exception
 
 
 def __getattr__(name: str) -> Any:
@@ -113,15 +124,17 @@ def describe_api_error(exc: Exception) -> str:
         可直接展示给用户的中文短句。
     """
     _ensure_openai()
-    if isinstance(exc, AuthenticationError):
+    # 异常类由 _ensure_openai() 懒加载回填到模块全局（TYPE_CHECKING 下已声明）；
+    # pyflakes 看不到运行期赋值，故对这几处名字加 noqa: F821。
+    if isinstance(exc, AuthenticationError):  # noqa: F821
         return "API Key 无效或已过期，请在“偏好设置”里重新填写。"
-    if isinstance(exc, RateLimitError):
+    if isinstance(exc, RateLimitError):  # noqa: F821
         return "请求过于频繁或额度已用尽，请稍后再试。"
-    if isinstance(exc, APITimeoutError):
+    if isinstance(exc, APITimeoutError):  # noqa: F821
         return "请求超时：模型服务器没有及时响应。"
-    if isinstance(exc, APIConnectionError):
+    if isinstance(exc, APIConnectionError):  # noqa: F821
         return "无法连接到 AI 服务，请检查网络或 Base URL 是否正确。"
-    if isinstance(exc, APIStatusError):
+    if isinstance(exc, APIStatusError):  # noqa: F821
         status = getattr(exc, "status_code", None)
         if status in (404, 410):
             return f"接口或模型不存在（HTTP {status}），请检查模型名称。"

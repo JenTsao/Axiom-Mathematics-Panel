@@ -95,12 +95,12 @@ def _run_boot_child(out_path: str) -> None:
     QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tmp_dir)
     import mathlab.utils.config_manager as cm
 
-    cm.update_config = lambda patch: None  # type: ignore[assignment]
-    cm.save_config = lambda data: None  # type: ignore[assignment]
+    setattr(cm, "update_config", lambda patch: None)
+    setattr(cm, "save_config", lambda data: None)
     import mathlab.utils.theme_manager as tm
 
-    tm.load_settings = lambda: {"theme": "dark", "accent": ""}  # type: ignore[assignment]
-    tm.save_settings = lambda patch: None  # type: ignore[assignment]
+    setattr(tm, "load_settings", lambda: {"theme": "dark", "accent": ""})
+    setattr(tm, "save_settings", lambda patch: None)
     tm._cached_theme = None
 
     app = QApplication(sys.argv[:1])  # noqa: F841 - 保留引用直到进程退出
@@ -158,13 +158,14 @@ def _run_boot_child(out_path: str) -> None:
     import mathlab.ui.main_window as mw_mod
     from mathlab.ui import _mixin_ui_setup as ui_setup
 
-    ui_setup.JupyterManager = _StubJupyterManager
-    ui_setup.JupyterPanel = _StubJupyterPanel
-    mw_mod.JupyterIPCServer = _StubIPCServer
-    mw_mod.JupyterIPCClient = lambda port: object()
-    mw_mod.AutoSaver = _StubAutoSaver
-    canvas_tracker.CanvasShadowTracker = _StubCanvasTracker
-    mw_mod.MainWindow._deferred_init = lambda self: None
+    # 用 setattr 做桩替换：这些模块属性在运行时会被替换，静态类型检查下原属性为类型对象/方法
+    setattr(ui_setup, "JupyterManager", _StubJupyterManager)
+    setattr(ui_setup, "JupyterPanel", _StubJupyterPanel)
+    setattr(mw_mod, "JupyterIPCServer", _StubIPCServer)
+    setattr(mw_mod, "JupyterIPCClient", lambda port: object())
+    setattr(mw_mod, "AutoSaver", _StubAutoSaver)
+    setattr(canvas_tracker, "CanvasShadowTracker", _StubCanvasTracker)
+    setattr(mw_mod.MainWindow, "_deferred_init", lambda self: None)
 
     # ── P4：隐藏面板构造后不得提前创建 QWebEngineView ─────────────────────────
     from PySide6.QtWebEngineWidgets import QWebEngineView

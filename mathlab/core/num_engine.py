@@ -15,7 +15,7 @@ class _LazyScipyModule:
 
     def __init__(self, name: str):
         self._name = name
-        self._module = None
+        self._module: Any = None
 
     def __getattr__(self, attr: str) -> Any:
         module = self._module
