@@ -106,6 +106,52 @@ class TestGeometryEngine:
         assert p1 in new_engine.objects
         assert new_engine.objects[p1].name == "A"
 
+    @pytest.mark.unit
+    def test_auto_name_avoids_explicit_name_collision(self, engine):
+        p1 = engine.add_point(0, 0, name="P1")
+        p2 = engine.add_point(1, 1)
+        assert engine.objects[p1].name == "P1"
+        assert engine.objects[p2].name == "P2"
+        p3 = engine.add_point(2, 2)
+        assert engine.objects[p3].name == "P3"
+        assert len({obj.name for obj in engine.objects.values()}) == 3
+
+        engine.remove_object(p2)
+        p4 = engine.add_point(3, 3)
+        assert engine.objects[p4].name == "P2"
+
+    @pytest.mark.unit
+    def test_validate_commands_polygon_requires_existing_points(self, engine):
+        with pytest.raises(ValueError, match="不存在"):
+            engine.validate_commands(
+                [{"cmd": "add_point", "name": "A"}, {"cmd": "add_polygon", "points": ["A", "B", "C"]}]
+            )
+        with pytest.raises(ValueError, match="至少需要 3"):
+            engine.validate_commands([{"cmd": "add_polygon", "points": ["A", "B"]}])
+
+        engine.validate_commands(
+            [
+                {"cmd": "add_point", "name": "A", "x": 0, "y": 0},
+                {"cmd": "add_point", "name": "B", "x": 1, "y": 0},
+                {"cmd": "add_point", "name": "C", "x": 0, "y": 1},
+                {"cmd": "add_polygon", "points": ["A", "B", "C"], "name": "poly"},
+            ]
+        )
+
+    @pytest.mark.unit
+    def test_constraints_emit_object_updated(self, engine):
+        events = []
+        engine.add_listener(lambda event_type, data: events.append((event_type, data)))
+        point_id = engine.add_point(0, 0)
+
+        assert engine.add_constraint(point_id, "x = 0")["success"]
+        updated = [data for event, data in events if event == "object_updated" and data.get("id") == point_id]
+        assert updated and updated[-1]["constraints"] == ["x = 0"]
+
+        assert engine.remove_constraint(point_id, "x = 0")["success"]
+        updated = [data for event, data in events if event == "object_updated" and data.get("id") == point_id]
+        assert updated[-1]["constraints"] == []
+
 
 class TestGeometricObject:
     """Tests for direct geometric object construction and serialization."""

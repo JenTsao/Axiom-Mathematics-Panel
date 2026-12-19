@@ -97,6 +97,16 @@ class TestLUDecomposition:
         assert pytest.approx(P @ mat, abs=1e-10) == L @ U
 
     @pytest.mark.unit
+    def test_lu_reconstruction_with_non_symmetric_permutation(self, num_engine):
+        """3×3 循环置换矩阵可暴露 P 与 P.T 混用：仍须满足 P @ A == L @ U。"""
+        matrix = [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]
+        result = num_engine.lu_decomposition(matrix)
+        P, L, U = result["P"], result["L"], result["U"]
+        mat = np.array(matrix)
+        assert pytest.approx(P @ mat, abs=1e-10) == L @ U
+        assert pytest.approx(P.T @ L @ U, abs=1e-10) == mat
+
+    @pytest.mark.unit
     def test_l_lower_triangular(self, num_engine):
         """L 矩阵应为下三角"""
         result = num_engine.lu_decomposition([[2, 1], [4, 3]])

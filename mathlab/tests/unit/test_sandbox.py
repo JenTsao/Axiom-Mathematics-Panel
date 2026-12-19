@@ -6,13 +6,83 @@ from the legacy ``test_core.py`` and ``test_sandbox_security.py``
 modules.
 """
 
+import threading
+
 import pytest
 
-from mathlab.core.sandbox import SandboxManager
+from mathlab.core.sandbox import SandboxManager, SandboxProcess
 
 
 class TestSandboxProcess:
     """Tests for the SandboxProcess code runner."""
+
+    @pytest.mark.unit
+    def test_terminate_clears_state_before_waiting(self, monkeypatch):
+        import mathlab.core.sandbox as sandbox_module
+
+        monkeypatch.setattr(sandbox_module.sys, "platform", "win32")
+        monkeypatch.setattr(sandbox_module.subprocess, "call", lambda *a, **k: 0)
+        seen = {}
+
+        class FakeProcess:
+            pid = 123456
+
+            def wait(self, timeout=None):
+                seen["process"] = sandbox.process
+                seen["running"] = sandbox.running
+                return 0
+
+        sandbox = SandboxProcess()
+        sandbox.process = FakeProcess()
+        sandbox.running = True
+        sandbox.terminate()
+        assert seen == {"process": None, "running": False}
+
+    @pytest.mark.unit
+    def test_stale_watchdog_does_not_kill_current_process(self, monkeypatch):
+        import mathlab.core.sandbox as sandbox_module
+
+        monkeypatch.setattr(sandbox_module.sys, "platform", "win32")
+        monkeypatch.setattr(sandbox_module.subprocess, "call", lambda *a, **k: 0)
+
+        class FakeProcess:
+            def __init__(self, pid):
+                self.pid = pid
+                self.waited = False
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                self.waited = True
+                return 0
+
+        sandbox = SandboxProcess()
+        old_process = FakeProcess(111)
+        new_process = FakeProcess(222)
+        sandbox.process = new_process
+        sandbox.running = True
+        state = {"triggered": False, "error": ""}
+        sandbox._monitor_watchdog(-1, old_process, threading.Event(), state)
+        assert state["triggered"] is True
+        assert old_process.waited is True
+        assert new_process.waited is False
+        assert sandbox.process is new_process
+        assert sandbox.running is True
+
+    @pytest.mark.unit
+    def test_watchdog_stops_when_stop_event_set(self):
+        class FakeProcess:
+            pid = 123456
+
+            def poll(self):
+                return None
+
+        stop_event = threading.Event()
+        stop_event.set()
+        state = {"triggered": False, "error": ""}
+        SandboxProcess()._monitor_watchdog(-1, FakeProcess(), stop_event, state)
+        assert state["triggered"] is False
 
     @pytest.mark.unit
     def test_run_code_success(self, sandbox):

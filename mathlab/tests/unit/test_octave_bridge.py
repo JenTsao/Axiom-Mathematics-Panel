@@ -217,6 +217,25 @@ class TestStatefulEnvironment:
         result = bridge.evaluate("pi")
         assert pytest.approx(result) == math.pi
 
+    @pytest.mark.unit
+    def test_workspace_lists_user_functions(self, bridge):
+        """workspace() 不能把用户定义的函数当成内置函数过滤掉。"""
+        bridge.evaluate("f = sin")
+        bridge.evaluate("x = 42")
+        ws = bridge.workspace()
+        assert "f" in ws and callable(ws["f"])
+        assert ws["x"] == 42
+
+    @pytest.mark.unit
+    def test_reset_restores_overwritten_builtin_and_drops_functions(self, bridge):
+        """用户覆写内置常量/函数后，reset() 必须恢复原值并清除用户函数。"""
+        bridge.evaluate("pi = 3")
+        bridge.evaluate("f = sin")
+        bridge.reset()
+        assert bridge.workspace() == {}
+        assert "f" not in bridge.env
+        assert pytest.approx(bridge.evaluate("pi")) == math.pi
+
 
 # ─────────────────────────────────────────────────────────────
 # 内置函数映射 (Built-in Function Mapping)
@@ -304,6 +323,17 @@ class TestErrorHandling:
         """访问未定义变量应抛出 OctaveBridgeError"""
         with pytest.raises(OctaveBridgeError):
             bridge.evaluate("undefined_var_xyz + 1")
+
+
+class TestPlotArgumentValidation:
+    @pytest.mark.unit
+    @pytest.mark.parametrize("stmt", ["bar([1 2], [3 4 5])", "stem([1 2], [3 4 5])"])
+    def test_bar_and_stem_reject_mismatched_lengths(self, bridge, stmt):
+        emitted = []
+        bridge.signals.plot_requested.connect(emitted.append)
+        with pytest.raises(OctaveBridgeError, match="维度不匹配"):
+            bridge.evaluate(stmt)
+        assert emitted == []
 
 
 class TestBuiltinDisp:

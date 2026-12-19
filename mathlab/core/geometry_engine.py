@@ -140,6 +140,14 @@ class GeometryEngine(QObject):
                 if radius <= 0:
                     raise ValueError(f"无法画圆：半径必须大于 0，当前给定半径为 {radius}。")
 
+            elif op == "add_polygon":
+                points = cmd.get("points")
+                if not isinstance(points, list) or len(points) < 3:
+                    raise ValueError("无法画多边形：至少需要 3 个顶点。")
+                for point in points:
+                    if point not in simulated_names:
+                        raise ValueError(f"无法画多边形：画板上根本不存在名为 '{point}' 的点。")
+
             elif op not in ["add_point", "add_segment", "add_circle", "add_polygon"]:
                 raise ValueError(f"引擎不支持的操作指令：'{op}'，请严格使用工具说明书里的枚举值。")
 
@@ -176,19 +184,53 @@ class GeometryEngine(QObject):
     def _generate_id(self):
         return str(uuid.uuid4())
 
+    def _register_name(self, name):
+        """登记显式指定的对象名，避免自动命名与用户命名冲突。"""
+        if not name:
+            return name
+        self._name_set.add(name)
+        for pool in self._free_names.values():
+            while name in pool:
+                pool.remove(name)
+        return name
+
+    def _release_name(self, obj):
+        """回收对象名；若仍有同名对象存在则不释放，避免名称集合失真。"""
+        name = getattr(obj, "name", None)
+        if not name:
+            return
+        still_used = any(other is not obj and getattr(other, "name", None) == name for other in self.objects.values())
+        if still_used:
+            return
+        self._name_set.discard(name)
+        obj_type = getattr(obj, "type", None)
+        if obj_type is not None:
+            pool = self._free_names[obj_type]
+            if name not in pool:
+                pool.append(name)
+
+    def _resolve_name(self, obj_type, name):
+        """为新增对象确定名称：未指定则自动生成，显式名称需登记防冲突。"""
+        if name is None:
+            return self._generate_name(obj_type)
+        return self._register_name(name)
+
     def _generate_name(self, obj_type):
         prefix = obj_type[0].upper()
-        # 优先从空闲名称池中复用已删除对象的名称
+        # 优先从空闲名称池中复用已删除对象的名称（跳过已被显式占用的名字）
         free_list = self._free_names.get(obj_type)
-        if free_list:
+        while free_list:
             name = free_list.pop()
-            self._name_set.add(name)
-            return name
-        # 池为空时使用递增计数器，无需 while 循环检查冲突
-        self.name_counter[obj_type] += 1
-        name = f"{prefix}{self.name_counter[obj_type]}"
-        self._name_set.add(name)
-        return name
+            if name not in self._name_set:
+                self._name_set.add(name)
+                return name
+        # 池为空时使用递增计数器，遇到显式命名占用则继续递增
+        while True:
+            self.name_counter[obj_type] += 1
+            name = f"{prefix}{self.name_counter[obj_type]}"
+            if name not in self._name_set:
+                self._name_set.add(name)
+                return name
 
     def add_listener(self, listener):
         """注册事件监听器（向后兼容接口）。
@@ -243,8 +285,7 @@ class GeometryEngine(QObject):
 
     def add_point(self, x=0, y=0, z=0, name=None):
         obj_id = self._generate_id()
-        if name is None:
-            name = self._generate_name("Point")
+        name = self._resolve_name("Point", name)
         point = Point(obj_id, name, x, y, z)  # 传入 z
         self.objects[obj_id] = point
         self._notify("object_added", point.serialize())
@@ -254,8 +295,7 @@ class GeometryEngine(QObject):
         if center_id not in self.objects:
             raise ValueError("Center point not found")
         obj_id = self._generate_id()
-        if name is None:
-            name = self._generate_name("Sphere")
+        name = self._resolve_name("Sphere", name)
         sphere = Sphere(obj_id, name, center_id, radius)
         self.objects[obj_id] = sphere
         self.dependencies.add_edge(center_id, obj_id)
@@ -268,8 +308,7 @@ class GeometryEngine(QObject):
             raise ValueError("Points not found")
 
         obj_id = self._generate_id()
-        if name is None:
-            name = self._generate_name("Segment")
+        name = self._resolve_name("Segment", name)
         segment = Segment(obj_id, name, point1_id, point2_id)
         self.objects[obj_id] = segment
         self.dependencies.add_edge(point1_id, obj_id)
@@ -283,8 +322,7 @@ class GeometryEngine(QObject):
             raise ValueError("Points not found")
 
         obj_id = self._generate_id()
-        if name is None:
-            name = self._generate_name("Line")
+        name = self._resolve_name("Line", name)
         line = Line(obj_id, name, point1_id, point2_id)
         self.objects[obj_id] = line
         self.dependencies.add_edge(point1_id, obj_id)
@@ -298,8 +336,7 @@ class GeometryEngine(QObject):
             raise ValueError("Objects not found")
 
         obj_id = self._generate_id()
-        if name is None:
-            name = self._generate_name("Intersection")
+        name = self._resolve_name("Intersection", name)
         intersection = Intersection(obj_id, name, obj1_id, obj2_id, index)
         self.objects[obj_id] = intersection
         self.dependencies.add_edge(obj1_id, obj_id)
@@ -313,8 +350,7 @@ class GeometryEngine(QObject):
             raise ValueError("Center point not found")
 
         obj_id = self._generate_id()
-        if name is None:
-            name = self._generate_name("Circle")
+        name = self._resolve_name("Circle", name)
         circle = Circle(obj_id, name, center_id, radius)
         self.objects[obj_id] = circle
         self.dependencies.add_edge(center_id, obj_id)
@@ -328,8 +364,7 @@ class GeometryEngine(QObject):
                 raise ValueError(f"Point {point_id} not found")
 
         obj_id = self._generate_id()
-        if name is None:
-            name = self._generate_name("Polygon")
+        name = self._resolve_name("Polygon", name)
         polygon = Polygon(obj_id, name, point_ids)
         self.objects[obj_id] = polygon
         for point_id in point_ids:
@@ -344,8 +379,7 @@ class GeometryEngine(QObject):
             raise ValueError("Center point not found")
 
         obj_id = self._generate_id()
-        if name is None:
-            name = self._generate_name("Ellipse")
+        name = self._resolve_name("Ellipse", name)
         ellipse = Ellipse(obj_id, name, center_id, a, b, rotation)
         self.objects[obj_id] = ellipse
         self.dependencies.add_edge(center_id, obj_id)
@@ -359,8 +393,7 @@ class GeometryEngine(QObject):
             raise ValueError("Center point not found")
 
         obj_id = self._generate_id()
-        if name is None:
-            name = self._generate_name("Hyperbola")
+        name = self._resolve_name("Hyperbola", name)
         hyperbola = Hyperbola(obj_id, name, center_id, a, b, rotation)
         self.objects[obj_id] = hyperbola
         self.dependencies.add_edge(center_id, obj_id)
@@ -374,8 +407,7 @@ class GeometryEngine(QObject):
             raise ValueError("Vertex point not found")
 
         obj_id = self._generate_id()
-        if name is None:
-            name = self._generate_name("Parabola")
+        name = self._resolve_name("Parabola", name)
         parabola = Parabola(obj_id, name, vertex_id, p, direction)
         self.objects[obj_id] = parabola
         self.dependencies.add_edge(vertex_id, obj_id)
@@ -397,8 +429,7 @@ class GeometryEngine(QObject):
     ):
         """添加一般圆锥曲线"""
         obj_id = self._generate_id()
-        if name is None:
-            name = self._generate_name("ConicSection")
+        name = self._resolve_name("ConicSection", name)
         conic = ConicSection(obj_id, name, A, B, C, D, E, F, x_range, y_range)
         conic.generate_points()  # 生成离散点
         self.objects[obj_id] = conic
@@ -408,8 +439,7 @@ class GeometryEngine(QObject):
     def add_function_plot(self, expression, x_range=(-10, 10), num_points=500, name=None):
         """添加显函数绘图 y=f(x)"""
         obj_id = self._generate_id()
-        if name is None:
-            name = self._generate_name("FunctionPlot")
+        name = self._resolve_name("FunctionPlot", name)
         func_plot = FunctionPlot(obj_id, name, expression, x_range, num_points)
         self.objects[obj_id] = func_plot
         self._notify("object_added", func_plot.serialize())
@@ -425,8 +455,7 @@ class GeometryEngine(QObject):
     ):
         """添加隐函数绘图 f(x,y)=0"""
         obj_id = self._generate_id()
-        if name is None:
-            name = self._generate_name("ImplicitPlot")
+        name = self._resolve_name("ImplicitPlot", name)
         impl_plot = ImplicitPlot(obj_id, name, expression, x_range, y_range, resolution)
         self.objects[obj_id] = impl_plot
         self._notify("object_added", impl_plot.serialize())
@@ -435,8 +464,7 @@ class GeometryEngine(QObject):
     def add_polar_plot(self, expression, theta_range=(0, 2 * np.pi), num_points=500, name=None):
         """添加极坐标绘图 r=f(θ)"""
         obj_id = self._generate_id()
-        if name is None:
-            name = self._generate_name("PolarPlot")
+        name = self._resolve_name("PolarPlot", name)
         polar_plot = PolarPlot(obj_id, name, expression, theta_range, num_points)
         self.objects[obj_id] = polar_plot
         self._notify("object_added", polar_plot.serialize())
@@ -448,8 +476,7 @@ class GeometryEngine(QObject):
             raise ValueError("Tracer or driver point not found")
 
         obj_id = self._generate_id()
-        if name is None:
-            name = self._generate_name("Locus")
+        name = self._resolve_name("Locus", name)
         locus = Locus(obj_id, name, tracer_point_id, driver_point_id, max_points)
         self.objects[obj_id] = locus
         self.dependencies.add_edge(tracer_point_id, obj_id)
@@ -480,19 +507,13 @@ class GeometryEngine(QObject):
         for dep_id in reversed(all_dependents):
             if dep_id in self.objects:
                 dep_obj = self.objects[dep_id]
-                self._name_set.discard(dep_obj.name)
-                # 回收名称到空闲池，供后续新增对象复用
-                if hasattr(dep_obj, "type"):
-                    self._free_names[dep_obj.type].append(dep_obj.name)
+                self._release_name(dep_obj)
                 self.dependencies.remove_node(dep_id)
                 self._notify("object_removed", dep_id)
                 del self.objects[dep_id]
 
         obj = self.objects[obj_id]
-        self._name_set.discard(obj.name)
-        # 回收名称到空闲池
-        if hasattr(obj, "type"):
-            self._free_names[obj.type].append(obj.name)
+        self._release_name(obj)
         self.dependencies.remove_node(obj_id)
         self._notify("object_removed", obj_id)
         del self.objects[obj_id]
@@ -649,6 +670,7 @@ class GeometryEngine(QObject):
 
         obj = self.objects[obj_id]
         obj.constraints.append(constraint)
+        self._notify("object_updated", obj.serialize())
         return {"success": True}
 
     def remove_constraint(self, obj_id, constraint):
@@ -658,6 +680,7 @@ class GeometryEngine(QObject):
         obj = self.objects[obj_id]
         if constraint in obj.constraints:
             obj.constraints.remove(constraint)
+            self._notify("object_updated", obj.serialize())
             return {"success": True}
         return {"success": False, "error": "Constraint not found"}
 

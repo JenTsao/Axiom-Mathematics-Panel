@@ -146,7 +146,10 @@ class NumEngine:
                   - U : 上三角矩阵
         """
         mat = np.asarray(matrix, dtype=float)
-        P, L, U = la.lu(mat)
+        P_scipy, L, U = la.lu(mat)
+        # scipy.linalg.lu 返回的置换矩阵满足 A = P @ L @ U；
+        # 本接口的契约是 PA = LU，因此返回其逆（转置）P = P_scipy.T。
+        P = P_scipy.T
         return {"P": P, "L": L, "U": U}
 
     def cholesky(self, matrix: Union[list, np.ndarray]) -> Dict[str, np.ndarray]:

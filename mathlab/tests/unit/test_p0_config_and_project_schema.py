@@ -8,6 +8,7 @@
 """
 
 import json
+import os
 import threading
 
 import pytest
@@ -121,6 +122,35 @@ class TestConfigSingleWriter:
         tm.save_settings({"theme": "light"})
         assert cm.get_config("theme") == "light"
         assert _raw(isolated_config)["language"] == "en"
+
+    def test_get_config_reads_cache_under_lock(self, isolated_config, monkeypatch):
+        """get_config 必须在持锁状态下调用 load_config，避免并发替换缓存返回旧快照。"""
+
+        class TrackingLock:
+            def __init__(self, inner):
+                self.inner = inner
+                self.depth = 0
+
+            def __enter__(self):
+                self.depth += 1
+                return self.inner.__enter__()
+
+            def __exit__(self, *exc):
+                self.depth -= 1
+                return self.inner.__exit__(*exc)
+
+        tracker = TrackingLock(cm._config_lock)
+        monkeypatch.setattr(cm, "_config_lock", tracker)
+        original_load = cm.load_config
+        observed_depths = []
+
+        def tracking_load(force_reload=False):
+            observed_depths.append(tracker.depth)
+            return original_load(force_reload)
+
+        monkeypatch.setattr(cm, "load_config", tracking_load)
+        assert cm.get_config("theme") == "sepia"
+        assert observed_depths and min(observed_depths) >= 1
 
 
 # ── 工程文件 schema ─────────────────────────────────────────────────────────
@@ -295,3 +325,98 @@ class TestAutosaveInterval:
         assert AutoSaver.resolve_interval_ms() == AutoSaver._DEFAULT_INTERVAL_MS
         assert AutoSaver.resolve_interval_ms(1234) == AutoSaver._MIN_INTERVAL_MS
         assert AutoSaver.resolve_interval_ms(45_000) == 45_000
+
+
+class TestAutoSaverPersistence:
+    @staticmethod
+    def _make_saver(tmp_path, monkeypatch):
+        pytest.importorskip("PySide6")
+        import mathlab.core.error_manager as em
+        from mathlab.core.error_manager import AutoSaver
+
+        monkeypatch.setattr(em.os, "makedirs", lambda *a, **k: None)
+        saver = AutoSaver(None)
+        saver.timer.stop()
+        saver._sync_interval = lambda: None
+        saver.autosave_file = str(tmp_path / "autosave.json")
+        return saver, em
+
+    def test_perform_autosave_is_atomic(self, tmp_path, monkeypatch, qapp):
+        saver, _ = self._make_saver(tmp_path, monkeypatch)
+
+        class ProjectManager:
+            def __init__(self, state):
+                self.state = state
+
+            def serialize_current_state(self):
+                return self.state
+
+        class Window:
+            pass
+
+        window = Window()
+        window.project_manager = ProjectManager({"ok": 1})
+        saver.main_window = window
+        saver._perform_autosave()
+        with open(saver.autosave_file, "r", encoding="utf-8") as f:
+            assert json.load(f) == {"ok": 1}
+        assert not os.path.exists(saver.autosave_file + ".tmp")
+
+        # 序列化中途失败不能截断/破坏已有的自动存档
+        window.project_manager = ProjectManager({"bad": object()})
+        saver._perform_autosave()
+        with open(saver.autosave_file, "r", encoding="utf-8") as f:
+            assert json.load(f) == {"ok": 1}
+        assert not os.path.exists(saver.autosave_file + ".tmp")
+
+    def test_check_and_recover_rebuilds_engine_and_dag(self, tmp_path, monkeypatch, qapp):
+        saver, em = self._make_saver(tmp_path, monkeypatch)
+        from mathlab.core.geometry_engine import GeometryEngine
+        from mathlab.core.undo_stack import UndoStack
+        from mathlab.data.project import ProjectManager
+
+        source = GeometryEngine()
+        p1 = source.add_point(0, 0, name="A")
+        p2 = source.add_point(3, 4, name="B")
+        seg = source.add_segment(p1, p2, name="AB")
+        payload = source.serialize_all()
+        autosave = {
+            "objects": payload["objects"],
+            "console_history": ["entry"],
+            "settings": {"name_counter": payload["name_counter"]},
+        }
+        with open(saver.autosave_file, "w", encoding="utf-8") as f:
+            json.dump(autosave, f)
+
+        engine = GeometryEngine()
+        stack = UndoStack(engine)
+
+        class Window:
+            def __init__(self):
+                self.project_manager = ProjectManager()
+                self.geometry_engine = engine
+                self.undo_stack = stack
+                self.added = []
+                engine.add_listener(self._record_event)
+
+            def _record_event(self, event_type, data):
+                if event_type == "object_added":
+                    self.added.append(data["id"])
+
+            def _add_object(self, obj_data):
+                self.added.append(obj_data["id"])
+
+        window = Window()
+        saver.main_window = window
+        monkeypatch.setattr(
+            em.QMessageBox,
+            "question",
+            lambda *a, **k: em.QMessageBox.StandardButton.Yes,
+        )
+        saver.check_and_recover()
+
+        assert set(engine.objects) == {p1, p2, seg}
+        assert seg in engine.dependencies.graph[p1]
+        assert window.project_manager.console_history == ["entry"]
+        assert sorted(window.added) == sorted([p1, p2, seg])
+        assert stack.depth == 0

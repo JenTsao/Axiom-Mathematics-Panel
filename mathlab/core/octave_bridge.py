@@ -147,6 +147,8 @@ class OctaveBridge:
             # 显示的，所以直接把参数原样返回即可让用户看到内容，不必另开一条打印通道。
             "disp": lambda *a: (a[0] if len(a) == 1 else list(a)),
         }
+        # 内置环境快照：reset() 据此恢复被用户覆写的内置值并清除全部用户变量/函数
+        self._builtin_env: Dict[str, Any] = dict(self.env)
 
     # ──────────────────────────────────────────────────────────────────────────
     # 词法翻译器 (Lexical Translator)
@@ -365,37 +367,13 @@ class OctaveBridge:
             )
 
     def reset(self) -> None:
-        """清空工作区（保留内置函数和常量，仅清除用户变量）"""
-        user_vars = [
-            k
-            for k in self.env
-            if not callable(self.env[k])
-            and k
-            not in (
-                "pi",
-                "e",
-                "Inf",
-                "inf",
-                "NaN",
-                "nan",
-                "true",
-                "false",
-                "np",
-                "__builtins__",
-            )
-        ]
-        for k in user_vars:
-            del self.env[k]
+        """清空工作区（恢复内置环境，清除全部用户变量与用户函数）"""
+        self.env.clear()
+        self.env.update(self._builtin_env)
 
     def workspace(self) -> Dict[str, Any]:
-        """返回当前工作区中所有用户变量（过滤掉内置函数）"""
-        return {
-            k: v
-            for k, v in self.env.items()
-            if not k.startswith("__")
-            and not callable(v)
-            and k not in ("np", "pi", "e", "Inf", "inf", "NaN", "nan", "true", "false")
-        }
+        """返回当前工作区中所有用户变量（按内置名快照过滤，含用户函数）"""
+        return {k: v for k, v in self.env.items() if k not in self._builtin_env and not k.startswith("__")}
 
     # ──────────────────────────────────────────────────────────────────────────
     # 内置绘图函数 (Built-in Plot Helpers)
@@ -500,6 +478,9 @@ class OctaveBridge:
                 x = list(args[0])
             y = self._to_list(args[1])
 
+        if len(x) != len(y):
+            raise OctaveBridgeError(f"bar 数据维度不匹配: x={len(x)} 个点, y={len(y)} 个点。")
+
         return self._emit_plot(
             {
                 "type": "bar",
@@ -525,6 +506,9 @@ class OctaveBridge:
         else:
             x = self._to_list(args[0])
             y = self._to_list(args[1])
+
+        if len(x) != len(y):
+            raise OctaveBridgeError(f"stem 数据维度不匹配: x={len(x)} 个点, y={len(y)} 个点。")
 
         return self._emit_plot(
             {

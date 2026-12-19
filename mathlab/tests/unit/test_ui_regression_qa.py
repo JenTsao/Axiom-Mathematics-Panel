@@ -241,9 +241,10 @@ class TestCascadeDeleteRestore:
         stack.undo()
         assert eng.snapshot() == snap_before, "级联撤销后场景快照与删除前不一致"
 
-        # 命名计数器/空闲池一致：新建 Point 应回收 P1 的名称
+        # 命名集合与已有对象一致：P1/P2 仍被占用，新点必须避开冲突生成 P3
         new_id = eng.add_point(7, 7)
-        assert eng.objects[new_id].name == "P1"
+        assert eng.objects[new_id].name == "P3"
+        assert len({obj.name for obj in eng.objects.values()}) == len(eng.objects)
 
     @pytest.mark.unit
     def test_redo_reapplies_cascade_delete(self, chain_scene):

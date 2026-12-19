@@ -144,9 +144,11 @@ def get_config(key: str = None, default: Any = None) -> Any:
     Returns:
         配置值，或 default。
     """
-    config = load_config()
+    # 读取缓存与取值必须在同一把锁内完成，避免并发 update_config 替换缓存后
+    # 仍返回旧快照；RLock 允许内部重入 load_config()。
     # 一律返回副本：调用方就地修改不应该穿透缓存（i18n_manager 曾这样做）
     with _config_lock:
+        config = load_config()
         if key is None:
             return copy.deepcopy(config)
 

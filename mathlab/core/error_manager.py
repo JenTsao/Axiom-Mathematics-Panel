@@ -197,10 +197,9 @@ class AutoSaver(QObject):
         self.main_window = main_window
 
         # 设定自动保存路径：优先使用程序目录下的 autosave/ 文件夹
-        # 避免占用 C 盘临时目录
-        import mathlab.main as main_module
-
-        app_dir = os.path.dirname(os.path.abspath(main_module.__file__))
+        # 避免占用 C 盘临时目录；直接从本文件定位 mathlab/ 根目录，
+        # 避免 import mathlab.main 触发入口模块的全局初始化。
+        app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         autosave_dir = os.path.join(app_dir, "autosave")
         os.makedirs(autosave_dir, exist_ok=True)
         self.autosave_file = os.path.join(autosave_dir, "mathlab_autosave.json")
@@ -259,8 +258,18 @@ class AutoSaver(QObject):
 
             if hasattr(self.main_window, "project_manager") and self.main_window.project_manager:
                 workspace_data = self.main_window.project_manager.serialize_current_state()
-                with open(self.autosave_file, "w", encoding="utf-8") as f:
-                    json.dump(workspace_data, f)
+                tmp_file = self.autosave_file + ".tmp"
+                try:
+                    with open(tmp_file, "w", encoding="utf-8") as f:
+                        json.dump(workspace_data, f)
+                    os.replace(tmp_file, self.autosave_file)
+                except Exception:
+                    try:
+                        if os.path.exists(tmp_file):
+                            os.remove(tmp_file)
+                    except OSError:
+                        pass
+                    raise
         except Exception as e:
             logger.warning(f"自动保存失败: {e}")
 
@@ -279,15 +288,43 @@ class AutoSaver(QObject):
                     with open(self.autosave_file, "r", encoding="utf-8") as f:
                         data = json.load(f)
 
-                    self.main_window.project_manager.objects = data.get("objects", {}).copy()
-                    self.main_window.project_manager.console_history = data.get("console_history", []).copy()
-                    self.main_window.project_manager.settings = data.get("settings", {}).copy()
+                    objects = data.get("objects")
+                    objects = objects if isinstance(objects, dict) else {}
+                    settings = data.get("settings")
+                    settings = settings.copy() if isinstance(settings, dict) else {}
+                    console_history = data.get("console_history")
+                    console_history = console_history.copy() if isinstance(console_history, list) else []
+
+                    # 兼容旧格式：name_counter 可能位于顶层
+                    if "name_counter" not in settings and isinstance(data.get("name_counter"), dict):
+                        settings["name_counter"] = data["name_counter"]
+
+                    pm = self.main_window.project_manager
+                    pm.objects = objects.copy()
+                    pm.console_history = console_history
+                    pm.settings = settings
+
+                    # 重建引擎对象与 DAG 后再恢复 UI，避免只有面板数据而引擎为空
+                    engine = getattr(self.main_window, "geometry_engine", None)
+                    if engine is not None and hasattr(engine, "deserialize_all"):
+                        payload = {
+                            "objects": pm.objects,
+                            "name_counter": settings.get("name_counter", {}),
+                        }
+                        block_signals = getattr(engine, "block_signals", None)
+                        if callable(block_signals):
+                            block_signals(True)
+                        try:
+                            engine.deserialize_all(payload)
+                        finally:
+                            if callable(block_signals):
+                                block_signals(False)
+                        undo_stack = getattr(self.main_window, "undo_stack", None)
+                        if undo_stack is not None:
+                            undo_stack.clear()
 
                     # 在画布上重构所有的对象
-                    for (
-                        obj_id,
-                        obj_data,
-                    ) in self.main_window.project_manager.objects.items():
+                    for obj_data in pm.objects.values():
                         self.main_window._add_object(obj_data)
                 except Exception as e:
                     logger.warning(f"恢复自动保存失败: {e}")

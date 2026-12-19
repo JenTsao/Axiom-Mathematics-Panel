@@ -303,7 +303,7 @@ class FileManager:
 
     def save_project(self, file_path: str, data: Dict) -> Dict:
         try:
-            data["modified"] = datetime.now().isoformat()
+            # write_project_file 内部归一化并刷新 modified，不就地修改调用方字典
             write_project_file(file_path, data)
 
             self.index.add_entry(
@@ -325,20 +325,11 @@ class FileManager:
         try:
             if os.path.exists(file_path):
                 backup_path = file_path + ".backup"
-                backup_created = False  # 标记本次调用是否创建了备份
-
                 if keep_backup:
                     shutil.copy2(file_path, backup_path)
-                    backup_created = True
 
                 os.remove(file_path)
-
-                # 仅删除本次调用刚刚创建的备份（keep_backup=False 且本次未建备份时不动磁盘上已有的旧备份）
-                if not keep_backup and backup_created and os.path.exists(backup_path):
-                    try:
-                        os.remove(backup_path)
-                    except Exception:
-                        pass
+                # keep_backup=False 时不动磁盘上已有的旧备份
 
             self.index.remove_entry(file_path)
             return {"success": True}
@@ -347,22 +338,22 @@ class FileManager:
 
     def duplicate_project(self, file_path: str, new_name: Optional[str] = None) -> Dict:
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
+            # 读取时兼容历史格式，写盘统一走 canonical v2.0 schema
+            data = read_project_file(file_path)
 
             if new_name:
                 data["name"] = new_name
+                data["settings"]["name"] = new_name
 
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            base_name = os.path.basename(file_path).replace(".mathlab", "")
+            base_name = os.path.splitext(os.path.basename(file_path))[0]
             new_filename = f"{base_name}_copy_{timestamp}.mathlab"
             new_path = os.path.join(self.base_directory, new_filename)
 
-            data["created"] = datetime.now().isoformat()
-            data["modified"] = datetime.now().isoformat()
-
-            with open(new_path, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2)
+            now = datetime.now().isoformat()
+            data["created"] = now
+            data["settings"]["created"] = now
+            write_project_file(new_path, data)
 
             self.index.add_entry(
                 new_path,

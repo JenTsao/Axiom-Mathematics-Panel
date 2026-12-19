@@ -5,6 +5,8 @@ SearchFilter matching logic. Extracted from the legacy ``test_core.py``
 module.
 """
 
+import copy
+import json
 import os
 
 import pytest
@@ -43,6 +45,53 @@ class TestFileManager:
         file_manager.create_project("Recent 2")
         recent = file_manager.get_recent_projects(limit=5)
         assert len(recent) >= 2
+
+    @pytest.mark.unit
+    def test_duplicate_project_writes_canonical_schema(self, file_manager, temp_dir):
+        from mathlab.data.project_schema import (
+            PROJECT_SCHEMA_VERSION,
+            engine_payload,
+            read_project_file,
+        )
+
+        legacy_path = os.path.join(temp_dir, "legacy.mathlab")
+        with open(legacy_path, "w", encoding="utf-8") as f:
+            json.dump({"objects": {"p1": {"type": "Point", "name": "A"}}, "name_counter": {"P": 3}}, f)
+
+        result = file_manager.duplicate_project(legacy_path, new_name="Copied")
+        assert result["success"]
+        loaded = read_project_file(result["new_path"])
+        assert loaded["version"] == PROJECT_SCHEMA_VERSION
+        assert loaded["name"] == "Copied"
+        assert loaded["settings"]["name"] == "Copied"
+        assert "created" in loaded["settings"]
+        assert engine_payload(loaded)["name_counter"] == {"P": 3}
+
+    @pytest.mark.unit
+    def test_save_project_does_not_mutate_input(self, file_manager, temp_dir):
+        from mathlab.data.project_schema import build_project
+
+        path = os.path.join(temp_dir, "saved.mathlab")
+        data = build_project(objects={"p1": {"type": "Point", "name": "A"}}, name="Demo")
+        before = copy.deepcopy(data)
+        assert file_manager.save_project(path, data)["success"]
+        assert data == before
+
+    @pytest.mark.unit
+    def test_delete_project_backup_semantics(self, file_manager, temp_dir):
+        path = file_manager.create_project("Backup Test")["file_path"]
+        backup_path = path + ".backup"
+        with open(backup_path, "w", encoding="utf-8") as f:
+            f.write("old backup")
+
+        assert file_manager.delete_project(path, keep_backup=False)["success"]
+        assert not os.path.exists(path)
+        assert os.path.exists(backup_path)
+
+        path2 = file_manager.create_project("Backup Test 2")["file_path"]
+        assert file_manager.delete_project(path2, keep_backup=True)["success"]
+        assert not os.path.exists(path2)
+        assert os.path.exists(path2 + ".backup")
 
 
 class TestSearchFilter:
