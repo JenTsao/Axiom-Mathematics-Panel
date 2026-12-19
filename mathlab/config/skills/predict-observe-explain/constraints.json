@@ -1,0 +1,5 @@
+{
+  "requirePredictionBeforeObservation": true,
+  "requireEvidenceInExplanation": true,
+  "minPredictionReasons": 1
+}

@@ -1,0 +1,6 @@
+{
+  "diagnoseBeforePractice": true,
+  "fadeScaffolding": true,
+  "maxNewConceptsPerScene": 1,
+  "recordErrorSignatures": true
+}

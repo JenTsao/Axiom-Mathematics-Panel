@@ -7,6 +7,7 @@ block_cipher = None
 added_files = [
     ('mathlab/resources/chat_renderer.html', 'mathlab/resources'),
     ('mathlab/config/prompts.yaml', 'mathlab/config'),
+    ('mathlab/config/skills', 'mathlab/config/skills'),
     ('mathlab/resources/monaco.html', 'mathlab/resources'),
     ('mathlab/resources/dist/*', 'mathlab/resources/dist'),
     ('MathLab.CSharpEngine/bin/Release/netstandard2.0/*.dll', 'MathLab.CSharpEngine/bin/Release/netstandard2.0'),

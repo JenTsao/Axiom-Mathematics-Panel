@@ -40,6 +40,10 @@ _DEFAULT_CONFIG: Dict[str, Any] = {
     "autosave_interval": 5,
     # P2 App Shell 布局模式："classic"（经典 Dock/Tab，默认）或 "modern"（现代外壳）
     "ui_shell_mode": "classic",
+    # P0-5：禁用的教学技能包 ID 列表（见 mathlab/config/skills/<id>/SKILL.md）
+    "skills": {
+        "disabled": [],
+    },
     "sandbox": {
         "timeout": 30,
         "memory_limit_mb": 256,
