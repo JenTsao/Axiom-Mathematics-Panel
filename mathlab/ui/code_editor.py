@@ -13,6 +13,10 @@ try:
 except ImportError:
     get_jupyter_sandbox = None
 
+from mathlab.core.signals import theme_signals
+
+from .web_theme import push_theme_to_page
+
 # 预编译代码围栏正则：AI 流式输出过程中每个 chunk 都会调用一次过滤
 _CODE_FENCE_PY_RE = re.compile(r"```python\n?")
 _CODE_FENCE_RE = re.compile(r"```\n?")
@@ -215,6 +219,10 @@ class AutocompleteTextEdit(QWidget):
         html_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "resources", "monaco.html"))
         self.web_view.setUrl(QUrl.fromLocalFile(html_path))
 
+        # P1 Web 主题桥：加载完成与主题切换时同步 token 变量 / Monaco 主题
+        self.web_view.loadFinished.connect(self._on_web_load_finished)
+        theme_signals.theme_changed.connect(self._on_theme_changed)
+
         # --- 新增：智能修复悬浮按钮 ---
         self.fix_btn = QPushButton("✨ AI 自动修复", self.web_view)
         self.fix_btn.setObjectName("aiFixBtn")
@@ -225,6 +233,20 @@ class AutocompleteTextEdit(QWidget):
         # 绑定后端信号
         self.backend.error_occurred.connect(self._on_execution_error)
         self.backend.success_occurred.connect(self._on_execution_success)
+
+    def _on_web_load_finished(self, ok: bool) -> None:
+        if ok:
+            self._push_theme()
+
+    def _on_theme_changed(self, theme_name: str) -> None:
+        self._push_theme(theme_name)
+
+    def _push_theme(self, theme_name: str | None = None) -> bool:
+        """向 Monaco 页面注入主题变量并触发 __mathlabApplyTheme 钩子。"""
+        web_view = getattr(self, "web_view", None)
+        if web_view is None:
+            return False
+        return push_theme_to_page(web_view.page(), theme_name)
 
     def resizeEvent(self, event):
         """保持悬浮按钮始终在编辑器右下角"""

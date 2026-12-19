@@ -25,20 +25,21 @@
             box-sizing: border-box;
             display: flex; align-items: center; gap: 12px;
             padding: 10px 18px;
-            background: rgba(255, 255, 255, 0.95);
-            border: 1px solid rgba(0, 0, 0, 0.1);
+            /* P1 Web 主题桥：优先取主题 token 变量，未注入时回落原浅色样式 */
+            background: var(--ml-bg-elevated, rgba(255, 255, 255, 0.95));
+            border: 1px solid var(--ml-border-subtle, rgba(0, 0, 0, 0.1));
             border-radius: 12px;
             /* 用 CSS 阴影替代原 QGraphicsDropShadowEffect */
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+            box-shadow: var(--ml-elevation-lg, 0 10px 30px rgba(0, 0, 0, 0.25));
         }
         #omni-agent { font-size: 20px; line-height: 1; }
         #omni-input {
             flex: 1;
             border: none; outline: none; background: transparent;
-            font-size: 14px; color: #333; font-family: inherit;
+            font-size: 14px; color: var(--ml-fg-primary, #333); font-family: inherit;
         }
-        #omni-input::placeholder { color: #999; }
-        #omni-status { font-size: 14px; color: #888; line-height: 1; }
+        #omni-input::placeholder { color: var(--ml-fg-muted, #999); }
+        #omni-status { font-size: 14px; color: var(--ml-fg-secondary, #888); line-height: 1; }
     </style>
 
     <!-- Qt 提供的 WebChannel 桥接脚本 -->

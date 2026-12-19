@@ -123,6 +123,37 @@ export class MathLabEditor {
         this.editor.setValue(code);
     }
     
+    // P1 Web 主题桥：由 Python 注入 CSS 变量后调用，动态改写 Monaco 主题（三主题均可跟随）
+    public applyTheme(themeName: string): void {
+        const isDark = themeName === 'dark';
+        const computed = getComputedStyle(document.documentElement);
+        const readVar = (name: string, fallback: string): string => {
+            const value = computed.getPropertyValue(name).trim();
+            return value || fallback;
+        };
+        const background = readVar('--ml-bg-base', isDark ? '#0f172a' : '#ffffff');
+        const lineHighlight = readVar('--ml-bg-surface', isDark ? '#1e293b' : '#f5f5f5');
+        const cursor = readVar('--ml-accent-base', '#38bdf8');
+
+        monaco.editor.defineTheme('mathlab-dynamic', {
+            base: isDark ? 'vs-dark' : 'vs',
+            inherit: true,
+            rules: [
+                { token: 'comment', foreground: '6A9955', fontStyle: 'italic' },
+                { token: 'keyword', foreground: 'C586C0', fontStyle: 'bold' },
+                { token: 'string', foreground: 'CE9178' },
+                { token: 'number', foreground: 'B5CEA8' },
+                { token: 'identifier.mathlab', foreground: '4EC9B0', fontStyle: 'bold' },
+            ],
+            colors: {
+                'editor.background': background,
+                'editor.lineHighlightBackground': lineHighlight,
+                'editorCursor.foreground': cursor,
+            },
+        });
+        monaco.editor.setTheme('mathlab-dynamic');
+    }
+
     // 动态语法/错误诊断标红 (Diagnostics)
     public setDiagnostics(errors: Array<{line: number, message: string}>): void {
         const markers = errors.map(err => ({
@@ -140,4 +171,12 @@ export class MathLabEditor {
 // 将初始化方法挂载到全局 window 对象，供外部 HTML 调用
 (window as any).initMathLabEditor = (containerId: string) => {
     (window as any).mathEditor = new MathLabEditor(containerId);
+};
+
+// P1 Web 主题桥钩子：theme_bridge 注入脚本会调用 window.__mathlabApplyTheme(theme)
+(window as any).__mathlabApplyTheme = (themeName: string) => {
+    const editor = (window as any).mathEditor;
+    if (editor && typeof editor.applyTheme === 'function') {
+        editor.applyTheme(themeName);
+    }
 };

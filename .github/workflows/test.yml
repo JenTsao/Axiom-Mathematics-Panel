@@ -5,7 +5,7 @@ on:
     branches: [main, develop]
     paths:
       - 'mathlab/**.py'
-      - 'mathlab/ui/styles.qss'
+      - 'mathlab/ui/qss/**'
       - 'mathlab/utils/theme_tokens.py'
       - 'mathlab/**.spec'
       - 'requirements.txt'
@@ -16,7 +16,7 @@ on:
     branches: [main, develop]
     paths:
       - 'mathlab/**.py'
-      - 'mathlab/ui/styles.qss'
+      - 'mathlab/ui/qss/**'
       - 'mathlab/utils/theme_tokens.py'
       - 'mathlab/**.spec'
       - 'requirements.txt'

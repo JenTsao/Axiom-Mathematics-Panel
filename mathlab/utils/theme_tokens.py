@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+import re
+
 # ── 主题颜色 Token（3 主题 × 全量键，键集必须一致） ─────────────────────────
 THEME_TOKENS: dict[str, dict[str, str]] = {
     "dark": {
@@ -173,6 +175,51 @@ MOTION_TOKENS: dict[str, int] = {
     "emphasis": 600,
 }
 
+# ── 图标 / 层级 / 阴影（P1 补全，三主题键集一致） ─────────────────────────────
+
+ICON_TOKENS: dict[str, int] = {
+    "icon.size.xs": 14,
+    "icon.size.sm": 16,
+    "icon.size.md": 20,
+    "icon.size.lg": 24,
+    "icon.size.xl": 32,
+}
+
+# 层级（z-index 语义档位）：Web/浮层 HTML 使用；Qt 侧以对象层级为主
+ZINDEX_TOKENS: dict[str, int] = {
+    "base": 0,
+    "content": 10,
+    "dock": 20,
+    "floating": 40,
+    "toast": 60,
+    "command_palette": 80,
+    "omni_bar": 100,
+    "tooltip": 120,
+}
+
+# 阴影 / 抬升：QSS 不支持 box-shadow，Python 侧交给 QGraphicsDropShadowEffect，
+# Web 侧由 utils.theme_bridge 生成 CSS box-shadow（--ml-elevation-*）。
+# 字段：blur=模糊半径(px)，dx/dy=偏移(px)，color=#RRGGBB，alpha=0-255。
+ELEVATION_TOKENS: dict[str, dict[str, dict[str, int | str]]] = {
+    "light": {
+        "sm": {"blur": 8, "dx": 0, "dy": 2, "color": "#0F172A", "alpha": 24},
+        "md": {"blur": 16, "dx": 0, "dy": 4, "color": "#0F172A", "alpha": 32},
+        "lg": {"blur": 28, "dx": 0, "dy": 8, "color": "#0F172A", "alpha": 48},
+    },
+    "dark": {
+        "sm": {"blur": 8, "dx": 0, "dy": 2, "color": "#000000", "alpha": 80},
+        "md": {"blur": 16, "dx": 0, "dy": 4, "color": "#000000", "alpha": 110},
+        "lg": {"blur": 28, "dx": 0, "dy": 8, "color": "#000000", "alpha": 150},
+    },
+    "sepia": {
+        "sm": {"blur": 8, "dx": 0, "dy": 2, "color": "#5C4B37", "alpha": 30},
+        "md": {"blur": 16, "dx": 0, "dy": 4, "color": "#5C4B37", "alpha": 40},
+        "lg": {"blur": 28, "dx": 0, "dy": 8, "color": "#5C4B37", "alpha": 60},
+    },
+}
+
+_COLOR_HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
 # QSS 模板中允许出现的占位符前缀校验用：所有主题键的扁平化命名（点 → 下划线）
 _FLAT_TOKEN_KEYS: frozenset[str] = frozenset(key.replace(".", "_") for key in THEME_TOKENS["dark"])
 
@@ -210,3 +257,42 @@ def validate_theme_tokens() -> list[str]:
             if extra:
                 problems.append(f"theme '{name}' extra keys: {sorted(extra)}")
     return problems
+
+
+def validate_design_tokens() -> list[str]:
+    """校验 P1 补全的非颜色 token（图标 / 层级 / 阴影）。
+
+    Returns:
+        问题列表；空列表表示通过。
+    """
+    problems: list[str] = []
+    if not ICON_TOKENS or any(not isinstance(v, int) or v <= 0 for v in ICON_TOKENS.values()):
+        problems.append("ICON_TOKENS 必须全部为正整数")
+    z_values = list(ZINDEX_TOKENS.values())
+    if z_values != sorted(z_values) or len(set(z_values)) != len(z_values):
+        problems.append("ZINDEX_TOKENS 必须严格递增且互不相同")
+
+    reference_levels = set(ELEVATION_TOKENS.get("dark", {}))
+    if not reference_levels:
+        problems.append("ELEVATION_TOKENS 缺少 dark 主题")
+    for theme_name, levels in ELEVATION_TOKENS.items():
+        if set(levels) != reference_levels:
+            problems.append(f"ELEVATION_TOKENS '{theme_name}' 层级不一致：{sorted(set(levels) ^ reference_levels)}")
+        for level, spec in levels.items():
+            if set(spec) != {"blur", "dx", "dy", "color", "alpha"}:
+                problems.append(f"ELEVATION_TOKENS[{theme_name}][{level}] 字段集不完整")
+                continue
+            for field in ("blur", "dx", "dy", "alpha"):
+                if not isinstance(spec[field], int):
+                    problems.append(f"ELEVATION_TOKENS[{theme_name}][{level}].{field} 必须为整数")
+            if not isinstance(spec["color"], str) or not _COLOR_HEX_RE.match(spec["color"]):
+                problems.append(f"ELEVATION_TOKENS[{theme_name}][{level}].color 必须为 #RRGGBB")
+            if not 0 <= int(spec["alpha"]) <= 255:
+                problems.append(f"ELEVATION_TOKENS[{theme_name}][{level}].alpha 超出 0-255")
+    return problems
+
+
+def elevation_shadow(level: str = "md", theme_name: str = "dark") -> dict:
+    """返回指定主题 / 层级的阴影参数副本（供 ``QGraphicsDropShadowEffect`` 等消费）。"""
+    levels = ELEVATION_TOKENS.get(theme_name, ELEVATION_TOKENS["dark"])
+    return dict(levels.get(level, levels["md"]))

@@ -2,7 +2,8 @@
 
 架构（UI_SYSTEM_DESIGN.md §1）：
 - 数据源：``mathlab/utils/theme_tokens.py::THEME_TOKENS``（token 表）。
-- 模板：``mathlab/ui/styles.qss``（``${token}`` 占位符，string.Template 语法）。
+- 模板：``mathlab/ui/qss/*.qss``（按文件名排序拼接，``${token}`` 占位符，
+  string.Template 语法；P1 起由单文件 styles.qss 拆分为多文件模板）。
 - 唯一写入点：``set_theme(name)`` → ``render_qss()`` 渲染一次 →
   ``app.setStyleSheet(qss)``（全应用唯一一次 app 级注入）。
 - 主题变更后发射 ``theme_signals.theme_changed``，驱动画布等订阅者重绘。
@@ -26,8 +27,23 @@ logger = get_logger(__name__)
 
 SETTINGS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "settings.json")
 
-# styles.qss 模板路径（打包映射路径，勿改动 — 见 UI_SYSTEM_DESIGN.md §2.3 / R-4）
-QSS_TEMPLATE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "styles.qss")
+# QSS 模板目录（多文件，按文件名排序拼接；打包映射见 mathlab.spec / build_spec.spec）
+QSS_TEMPLATE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "qss")
+# 兼容旧引用：模板已拆分为多文件，这里指向首个模板文件（存在性断言仍成立）
+QSS_TEMPLATE_FILE = os.path.join(QSS_TEMPLATE_DIR, "00_base.qss")
+
+
+def list_qss_template_files() -> list[str]:
+    """返回按文件名排序的 QSS 模板文件绝对路径列表。"""
+    if not os.path.isdir(QSS_TEMPLATE_DIR):
+        return []
+    return [
+        os.path.join(QSS_TEMPLATE_DIR, name) for name in sorted(os.listdir(QSS_TEMPLATE_DIR)) if name.endswith(".qss")
+    ]
+
+
+# 模块导入时的模板快照（供测试/诊断；render_qss 每次重新枚举，新增文件无需重载）
+QSS_TEMPLATE_FILES: tuple[str, ...] = tuple(list_qss_template_files())
 
 # 快照字节阈值：超过则跳过记录（预留，供撤销栈等大对象场景使用）
 MAX_RENDER_LOG_LEN = 200
@@ -152,7 +168,9 @@ def _apply_palette(tokens: dict) -> None:
 
 
 def render_qss(theme_name: str, tokens: dict | None = None) -> str:
-    """渲染 styles.qss 模板（唯一渲染入口）。
+    """渲染 QSS 多文件模板（唯一渲染入口）。
+
+    按文件名排序拼接 ``mathlab/ui/qss/*.qss`` 后一次性做 token 替换。
 
     Args:
         theme_name: 主题键。
@@ -163,8 +181,15 @@ def render_qss(theme_name: str, tokens: dict | None = None) -> str:
     """
     if tokens is None:
         tokens = dict(get_tokens(theme_name))
-    with open(QSS_TEMPLATE_FILE, "r", encoding="utf-8") as f:
-        template_text = f.read()
+    files = list_qss_template_files()
+    if not files:
+        logger.warning("未找到 QSS 模板文件（目录 %s），渲染结果为空", QSS_TEMPLATE_DIR)
+        return ""
+    parts: list[str] = []
+    for path in files:
+        with open(path, "r", encoding="utf-8") as f:
+            parts.append(f.read())
+    template_text = "\n".join(parts)
     rendered = Template(template_text).safe_substitute(flat_tokens(tokens))
     if "${" in rendered:
         logger.warning("QSS 模板渲染后仍有未替换占位符（主题 %s）", theme_name)

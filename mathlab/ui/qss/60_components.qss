@@ -1,0 +1,212 @@
+/* ── 60_components.qss：P1 基础组件库（mathlab/ui/components） ───────────────
+   全部使用 ml* 命名空间，与既有面板规则互不冲突；颜色 100% 走 token 占位符。 */
+
+/* ── Card ──────────────────────────────────────────────────────────────── */
+QFrame#mlCard {
+    background-color: ${bg_surface};
+    border: 1px solid ${border_subtle};
+    border-radius: 12px;
+}
+QWidget#mlCardHeader {
+    background: transparent;
+}
+QLabel#mlCardTitle {
+    background: transparent;
+    color: ${fg_primary};
+    font-size: 14px;
+    font-weight: 600;
+}
+QLabel#mlCardSubtitle {
+    background: transparent;
+    color: ${fg_muted};
+    font-size: 12px;
+}
+
+/* ── SectionHeader ─────────────────────────────────────────────────────── */
+QWidget#mlSectionHeader {
+    background: transparent;
+}
+QLabel#mlSectionTitle {
+    background: transparent;
+    color: ${fg_secondary};
+    font-size: 12px;
+    font-weight: 600;
+}
+
+/* ── Badge ─────────────────────────────────────────────────────────────── */
+QLabel#mlBadge {
+    padding: 2px 8px;
+    border-radius: 9999px;
+    font-size: 11px;
+    font-weight: 600;
+    background-color: ${bg_surface};
+    color: ${fg_secondary};
+    border: 1px solid ${border_subtle};
+}
+QLabel#mlBadge[tone="accent"] {
+    color: ${accent_base};
+    border-color: ${accent_base};
+}
+QLabel#mlBadge[tone="success"] {
+    color: ${success};
+    border-color: ${success};
+}
+QLabel#mlBadge[tone="warning"] {
+    color: ${warning};
+    border-color: ${warning};
+}
+QLabel#mlBadge[tone="danger"] {
+    color: ${danger};
+    border-color: ${danger};
+}
+
+/* ── EmptyState ────────────────────────────────────────────────────────── */
+QWidget#mlEmptyState {
+    background: transparent;
+}
+QLabel#mlEmptyTitle {
+    background: transparent;
+    color: ${fg_primary};
+    font-size: 14px;
+    font-weight: 600;
+}
+QLabel#mlEmptyDescription {
+    background: transparent;
+    color: ${fg_muted};
+    font-size: 12px;
+}
+QPushButton#mlEmptyAction {
+    background-color: ${accent_base};
+    color: ${fg_onAccent};
+    border: none;
+    border-radius: 6px;
+    padding: 6px 16px;
+    min-height: 28px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#mlEmptyAction:hover {
+    background-color: ${accent_hover};
+}
+QPushButton#mlEmptyAction:pressed {
+    background-color: ${accent_pressed};
+}
+QPushButton#mlEmptyAction:focus {
+    border: 1px solid ${border_focus};
+}
+
+/* ── LoadingState ──────────────────────────────────────────────────────── */
+QWidget#mlLoadingState {
+    background: transparent;
+}
+QLabel#mlLoadingMessage {
+    background: transparent;
+    color: ${fg_secondary};
+    font-size: 12px;
+}
+QProgressBar#mlLoadingBar {
+    background-color: ${bg_inset};
+    border: none;
+    border-radius: 2px;
+}
+QProgressBar#mlLoadingBar::chunk {
+    background-color: ${accent_base};
+    border-radius: 2px;
+}
+
+/* ── Field ─────────────────────────────────────────────────────────────── */
+QWidget#mlField {
+    background: transparent;
+}
+QLabel#mlFieldLabel {
+    background: transparent;
+    color: ${fg_secondary};
+    font-size: 12px;
+}
+QLabel#mlFieldHelper {
+    background: transparent;
+    color: ${fg_muted};
+    font-size: 11px;
+}
+QLabel#mlFieldHelper[state="error"] {
+    color: ${danger};
+}
+
+/* ── IconButton ────────────────────────────────────────────────────────── */
+QToolButton#mlIconButton {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 0px;
+}
+QToolButton#mlIconButton:hover {
+    background-color: ${bg_hover};
+}
+QToolButton#mlIconButton:pressed {
+    background-color: ${bg_selected};
+}
+QToolButton#mlIconButton:checked {
+    background-color: ${bg_selected};
+    border-color: ${accent_base};
+}
+QToolButton#mlIconButton:focus {
+    border: 1px solid ${border_focus};
+}
+QToolButton#mlIconButton:disabled {
+    background-color: transparent;
+    border-color: ${border_subtle};
+}
+
+/* ── SegmentedControl ──────────────────────────────────────────────────── */
+QWidget#mlSegmented {
+    background: transparent;
+}
+QPushButton#mlSegmentedButton {
+    background-color: transparent;
+    color: ${fg_secondary};
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 4px 12px;
+    min-height: 24px;
+    font-size: 12px;
+}
+QPushButton#mlSegmentedButton:hover {
+    background-color: ${bg_hover};
+    color: ${fg_primary};
+}
+QPushButton#mlSegmentedButton:checked {
+    background-color: ${bg_selected};
+    color: ${fg_primary};
+    border-color: ${accent_base};
+}
+QPushButton#mlSegmentedButton:focus {
+    border-color: ${border_focus};
+}
+
+/* ── ListRow ───────────────────────────────────────────────────────────── */
+QFrame#mlListRow {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+}
+QFrame#mlListRow:hover {
+    background-color: ${bg_hover};
+}
+QFrame#mlListRow[selected="true"] {
+    background-color: ${bg_selected};
+    border-color: ${accent_base};
+}
+QFrame#mlListRow:focus {
+    border-color: ${border_focus};
+}
+QLabel#mlListRowTitle {
+    background: transparent;
+    color: ${fg_primary};
+    font-size: 13px;
+    font-weight: 500;
+}
+QLabel#mlListRowSubtitle {
+    background: transparent;
+    color: ${fg_muted};
+    font-size: 11px;
+}

@@ -50,8 +50,33 @@ except ImportError:
     _WEBENGINE_AVAILABLE = False
 
 
-from mathlab.utils.theme_manager import get_current_theme
-from mathlab.utils.theme_tokens import get_tokens
+from mathlab.core.signals import theme_signals
+
+from .web_theme import inject_css_to_page, push_theme_to_page
+
+# Jupyter 内嵌页面的结构 CSS：颜色一律引用 Web 主题桥注入的 CSS 变量，
+# 主题切换时由 _push_theme() 更新变量即可即时生效（不再整段重写 CSS）。
+_JUPYTER_LAYOUT_STYLE_ID = "__mathlab_jupyter_layout__"
+_JUPYTER_LAYOUT_CSS = """
+/* 1. 隐藏顶部菜单栏 (File, Edit, View...) */
+#jp-TopPanel { display: none !important; }
+
+/* 2. 隐藏左侧文件浏览器和侧边栏 */
+#jp-left-stack, .jp-SideBar { display: none !important; }
+
+/* 3. 隐藏底部状态栏 */
+#jp-bottom-panel { display: none !important; }
+
+/* 4. 统一全局背景色，跟随当前主题 bg.canvas（P1：改用 Web 主题桥 CSS 变量） */
+html, body, .jp-LabShell, .jp-NotebookPanel {
+    background-color: var(--ml-bg-canvas) !important;
+    color: var(--ml-fg-primary);
+}
+
+/* 5. 调整 Notebook 内部的间距，让它看起来更像原生文本框 */
+.jp-Cell { padding-left: 10px !important; padding-right: 10px !important; }
+.jp-Toolbar { display: none !important; }
+"""
 
 # ── 加载占位卡片 ─────────────────────────────────────────────────────────────
 
@@ -178,6 +203,8 @@ class JupyterPanel(QWidget):
         self._browser.setContextMenuPolicy(Qt.NoContextMenu)
 
         self._browser.loadFinished.connect(self._on_load_finished)
+        # P1 Web 主题桥：主题切换时把 token 变量推给 Jupyter 页面
+        theme_signals.theme_changed.connect(self._on_theme_changed)
 
         # 重试按钮
         self._card.retry_btn.clicked.connect(self._reload)
@@ -214,40 +241,28 @@ class JupyterPanel(QWidget):
 
     # ── 私有回调 ─────────────────────────────────────────────────────────────
 
+    def _on_theme_changed(self, theme_name: str) -> None:
+        """主题切换：只更新 CSS 变量，Jupyter 布局样式引用变量自动生效。"""
+        self._push_theme(theme_name)
+
+    def _push_theme(self, theme_name: str | None = None) -> bool:
+        """向 Jupyter 页面注入 Web 主题桥变量；未创建 WebEngine 时安全返回 False。"""
+        browser = getattr(self, "_browser", None)
+        if browser is None:
+            return False
+        return push_theme_to_page(browser.page(), theme_name)
+
+    def _inject_layout_css(self) -> bool:
+        browser = getattr(self, "_browser", None)
+        if browser is None:
+            return False
+        return inject_css_to_page(browser.page(), _JUPYTER_LAYOUT_CSS, _JUPYTER_LAYOUT_STYLE_ID)
+
     def _on_load_finished(self, success: bool) -> None:
         if success:
-            canvas_bg = get_tokens(get_current_theme())["bg.canvas"]
-            # 🌟 核心：注入自定义 CSS，实现与当前主题背景融合 🌟
-            magic_css = f"""
-            /* 1. 隐藏顶部菜单栏 (File, Edit, View...) */
-            #jp-TopPanel {{ display: none !important; }}
-
-            /* 2. 隐藏左侧文件浏览器和侧边栏 */
-            #jp-left-stack, .jp-SideBar {{ display: none !important; }}
-
-            /* 3. 隐藏底部状态栏 */
-            #jp-bottom-panel {{ display: none !important; }}
-
-            /* 4. 统一全局背景色，匹配当前主题 bg.canvas */
-            body, .jp-LabShell, .jp-NotebookPanel {{
-                background-color: {canvas_bg} !important;
-            }}
-
-            /* 5. 调整 Notebook 内部的间距，让它看起来更像原生文本框 */
-            .jp-Cell {{ padding-left: 10px !important; padding-right: 10px !important; }}
-            .jp-Toolbar {{ display: none !important; }} /* 隐藏 Notebook 自己的小工具栏 */
-            """
-
-            # 将 CSS 包装成一段 JavaScript 执行
-            js_code = f"""
-            var style = document.createElement('style');
-            style.type = 'text/css';
-            style.innerHTML = `{magic_css}`;
-            document.head.appendChild(style);
-            """
-
-            # 在 Web 引擎中静默执行
-            self._browser.page().runJavaScript(js_code)
+            # P1 Web 主题桥：先注入 token 变量（主题切换时只需重推变量），再注入结构 CSS
+            self._push_theme()
+            self._inject_layout_css()
 
             self._card.show_success_hint()
             # 淡入 browser，淡出 card

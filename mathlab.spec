@@ -11,7 +11,7 @@ added_files = [
     ('mathlab/resources/dist/*', 'mathlab/resources/dist'),
     ('MathLab.CSharpEngine/bin/Release/netstandard2.0/*.dll', 'MathLab.CSharpEngine/bin/Release/netstandard2.0'),
     ('mathlab/locale/*', 'locale'),
-    ('mathlab/ui/*.qss', 'mathlab/ui'),
+    ('mathlab/ui/qss/*.qss', 'mathlab/ui/qss'),
     ('mathlab/resources/icons/*', 'mathlab/resources/icons'),
     # 若有本地图标，请取消下方注释
     # ('mathlab/resources/icon.ico', 'mathlab/resources'),

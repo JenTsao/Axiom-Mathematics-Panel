@@ -1,0 +1,255 @@
+/* ── 10_shell.qss：§2 Component（菜单/工具栏/Dock/Tab/分割器）+ §3 Utility ── */
+
+/* ═══════ §2 Component — Dock / Tab / Toolbar / 菜单 / 状态栏 ═══════ */
+
+/* ── 菜单栏与菜单（R-05：原来只在 theme_manager 内联里有） ───────────── */
+QMenuBar {
+    background-color: ${bg_surface};
+    color: ${fg_primary};
+    border-bottom: 1px solid ${border_subtle};
+    padding: 2px 8px;
+}
+QMenuBar::item {
+    background: transparent;
+    padding: 4px 10px;
+    border-radius: 4px;
+    color: ${fg_primary};
+}
+QMenuBar::item:selected {
+    background-color: ${bg_hover};
+}
+QMenuBar::item:pressed {
+    background-color: ${bg_selected};
+}
+QMenu {
+    background-color: ${bg_elevated};
+    color: ${fg_primary};
+    border: 1px solid ${border_strong};
+    border-radius: 8px;   /* radius.md */
+    padding: 4px;
+}
+QMenu::item {
+    padding: 6px 24px 6px 12px;
+    border-radius: 4px;
+    color: ${fg_primary};
+}
+QMenu::item:selected {
+    background-color: ${bg_selected};
+}
+QMenu::item:disabled {
+    color: ${fg_muted};
+}
+QMenu::separator {
+    height: 1px;
+    background: ${border_subtle};
+    margin: 4px 8px;
+}
+
+/* ── 工具栏与状态栏 ──────────────────────────────────────────────────── */
+QToolBar {
+    background-color: ${bg_surface};
+    border: none;
+    border-bottom: 1px solid ${border_subtle};
+    padding: 4px 8px;
+    spacing: 4px;
+}
+QToolBar::separator {
+    width: 1px;
+    background: ${border_subtle};
+    margin: 4px 6px;
+}
+QToolBar QToolButton {
+    background: transparent;
+    color: ${fg_primary};
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 4px 6px;
+}
+QToolBar QToolButton:hover {
+    background-color: ${bg_hover};
+    border-color: ${border_subtle};
+}
+QToolBar QToolButton:pressed, QToolBar QToolButton:checked {
+    background-color: ${bg_selected};
+    border-color: ${border_focus};
+}
+QStatusBar {
+    background-color: ${bg_surface};
+    color: ${fg_secondary};
+    border-top: 1px solid ${border_subtle};
+}
+QStatusBar::separator {
+    width: 1px;
+    background: ${border_subtle};
+}
+QStatusBar QLabel {
+    color: ${fg_secondary};
+}
+
+/* ── Dock 面板（卡片化；不用 `QDockWidget > QWidget`） ────────────────── */
+QDockWidget {
+    color: ${fg_primary};
+    font-weight: 600;
+    titlebar-close-icon: none;
+    titlebar-normal-icon: none;
+}
+QDockWidget::title {
+    background-color: ${bg_surface};
+    border-bottom: 1px solid ${border_subtle};
+    border-top-left-radius: 12px;   /* radius.lg */
+    border-top-right-radius: 12px;
+    padding: 10px 14px;
+    font-size: 14px;                /* font.size.md */
+}
+QDockWidget QDockWidget {
+    color: ${fg_primary};
+}
+
+/* ── 选项卡 ──────────────────────────────────────────────────────────── */
+QTabWidget::pane {
+    border: 1px solid ${border_subtle};
+    border-radius: 8px;   /* radius.md */
+    background-color: ${bg_surface};
+    top: -1px;
+}
+QTabBar {
+    background: transparent;
+}
+QTabBar::tab {
+    background: transparent;
+    color: ${fg_secondary};
+    padding: 8px 16px;
+    border-bottom: 2px solid transparent;
+}
+QTabBar::tab:selected {
+    color: ${fg_primary};
+    border-bottom: 2px solid ${accent_base};
+    font-weight: 600;
+}
+QTabBar::tab:hover:!selected {
+    color: ${fg_primary};
+    background-color: ${bg_hover};
+    border-radius: 4px;
+}
+QTabBar::close-button, QTabBar::tear {
+    background: transparent;
+}
+
+/* ── 分割器 ──────────────────────────────────────────────────────────── */
+QSplitter {
+    background: transparent;
+}
+QSplitter::handle {
+    background: ${border_subtle};
+}
+QSplitter::handle:horizontal {
+    width: 2px;
+}
+QSplitter::handle:vertical {
+    height: 2px;
+}
+QSplitter::handle:hover {
+    background: ${accent_base};
+}
+
+/* ── 滚动区域容器兜底（防白底，R-1） ─────────────────────────────────── */
+QScrollArea {
+    background: ${bg_surface};
+    border: none;
+}
+QScrollArea > QWidget > QWidget {
+    background: transparent;
+}
+QAbstractScrollArea {
+    background: ${bg_surface};
+}
+
+/* ── 工具栏具名控件（R-20：深色下无浅色贴片） ─────────────────────────── */
+QPushButton#lang_btn {
+    background: ${bg_surface};
+    border: 1px solid ${border_strong};
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    color: ${fg_secondary};
+    min-height: 24px;
+}
+QPushButton#lang_btn:hover {
+    background: ${bg_hover};
+    border-color: ${accent_base};
+    color: ${accent_base};
+}
+QPushButton#settings_btn {
+    background: transparent;
+    border: none;
+    min-height: 24px;
+}
+QPushButton#settings_btn:hover {
+    background: ${bg_hover};
+    border-radius: 4px;
+}
+
+/* ═══════ §3 Utility — 滚动条 / Tooltip / focus / 禁用态 ═══════ */
+
+/* ── 隐形平滑滚动条 ──────────────────────────────────────────────────── */
+QScrollBar:vertical {
+    border: none;
+    background: transparent;
+    width: 8px;
+    margin: 0px;
+}
+QScrollBar::handle:vertical {
+    background: ${border_strong};
+    min-height: 24px;
+    border-radius: 4px;
+}
+QScrollBar::handle:vertical:hover {
+    background: ${fg_muted};
+}
+QScrollBar:horizontal {
+    border: none;
+    background: transparent;
+    height: 8px;
+    margin: 0px;
+}
+QScrollBar::handle:horizontal {
+    background: ${border_strong};
+    min-width: 24px;
+    border-radius: 4px;
+}
+QScrollBar::handle:horizontal:hover {
+    background: ${fg_muted};
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+    border: none;
+    background: none;
+    width: 0px;
+    height: 0px;
+}
+QScrollBar::add-page, QScrollBar::sub-page {
+    background: transparent;
+}
+
+/* ── Tooltip（独立配色：bg.elevated + fg.primary） ───────────────────── */
+QToolTip {
+    background-color: ${bg_elevated};
+    color: ${fg_primary};
+    border: 1px solid ${border_strong};
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 12px;      /* font.size.sm */
+}
+
+/* ── focus 环（键盘遍历可发现性，R-28） ─────────────────────────────── */
+QListWidget:focus, QTreeWidget:focus, QTableWidget:focus,
+QLineEdit:focus, QPlainTextEdit:focus {
+    border: 1px solid ${border_focus};
+}
+
+/* ── 禁用态统一 ──────────────────────────────────────────────────────── */
+QLabel:disabled, QMenu::item:disabled, QMenuBar::item:disabled {
+    color: ${fg_muted};
+}
+

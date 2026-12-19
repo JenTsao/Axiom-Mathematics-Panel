@@ -16,6 +16,10 @@ from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
+from mathlab.core.signals import theme_signals
+
+from .web_theme import push_theme_to_page
+
 
 class OmniBarBackend(QObject):
     """暴露给前端 JS 的桥接对象 (QWebChannel)。
@@ -89,6 +93,8 @@ class OmniBar(QWidget):
         self.hide()
 
         self._setup_animations()
+        # P1 Web 主题桥：主题切换时把 token 变量推给页面（web_view 未初始化时安全空转）
+        theme_signals.theme_changed.connect(self._on_theme_changed)
         # R-24：默认延迟到首次 summon 再构造 QWebEngineView，避免冷启动同步拉起 Chromium
         if not lazy:
             self._ensure_web_view()
@@ -118,8 +124,20 @@ class OmniBar(QWidget):
         self.web_view.loadFinished.connect(self._on_load_finished)
 
     def _on_load_finished(self, ok: bool):
-        if ok and self.isVisible():
-            self._focus_input()
+        if ok:
+            self._push_theme()
+            if self.isVisible():
+                self._focus_input()
+
+    def _on_theme_changed(self, theme_name: str) -> None:
+        """主题切换：把最新 token 变量推送给 Omni-Bar 页面。"""
+        self._push_theme(theme_name)
+
+    def _push_theme(self, theme_name: str | None = None) -> bool:
+        """向 Omni-Bar 页面注入主题变量；WebEngine 尚未创建时返回 False。"""
+        if self.web_view is None:
+            return False
+        return push_theme_to_page(self.web_view.page(), theme_name)
 
     def _focus_input(self):
         if self.web_view is not None:

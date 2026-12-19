@@ -8,7 +8,10 @@ from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from mathlab.core.plugin_base import MathLabPlugin
+from mathlab.core.signals import theme_signals
 from mathlab.utils.i18n_manager import t
+from mathlab.utils.theme_bridge import build_theme_injection_script
+from mathlab.utils.theme_manager import get_current_theme
 
 from .bridge import EChartsBridge
 
@@ -33,6 +36,10 @@ class EChartsViewerPlugin(MathLabPlugin):
         # 3. 加载本地前端工程
         html_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "index.html")
         self.web_view.load(QUrl.fromLocalFile(html_path))
+
+        # P1 Web 主题桥：页面就绪与主题切换时推送 token 变量 / 触发图表主题钩子
+        self.web_view.loadFinished.connect(self._on_web_load_finished)
+        theme_signals.theme_changed.connect(self._on_theme_changed)
 
         # 4. 添加到 MathLab 侧边栏
         api.add_sidebar_panel(t("plugins.echarts"), self.web_view)
@@ -67,6 +74,27 @@ class EChartsViewerPlugin(MathLabPlugin):
         js_script = f"window.renderChart('{json_str}');"
         self.web_view.page().runJavaScript(js_script)
 
+    def _on_web_load_finished(self, ok: bool) -> None:
+        if ok:
+            self._push_theme()
+
+    def _on_theme_changed(self, theme_name: str) -> None:
+        self._push_theme(theme_name)
+
+    def _push_theme(self, theme_name: str | None = None) -> bool:
+        """向 ECharts 页面注入 token 变量并触发图表主题钩子。"""
+        web_view = getattr(self, "web_view", None)
+        if web_view is None:
+            return False
+        page = web_view.page()
+        if page is None:
+            return False
+        page.runJavaScript(build_theme_injection_script(theme_name or get_current_theme()))
+        return True
+
     def on_deactivate(self):
-        # 卸载时的资源清理逻辑
-        pass
+        # 卸载时解除主题信号订阅（避免插件对象被全局信号长期持有）
+        try:
+            theme_signals.theme_changed.disconnect(self._on_theme_changed)
+        except Exception:
+            pass

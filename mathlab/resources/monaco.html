@@ -11,7 +11,8 @@
             margin: 0; 
             padding: 0; 
             overflow: hidden; 
-            background-color: #0f172a; /* 赛博朋克深沉底色 */
+            /* P1 Web 主题桥：跟随主题 token 变量，未注入时回落原深色底 */
+            background-color: var(--ml-bg-canvas, #0f172a);
         }
     </style>
     

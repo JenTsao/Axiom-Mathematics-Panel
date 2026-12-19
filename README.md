@@ -647,7 +647,9 @@ Axiom-Mathematics-Panel/
 │   │   ├── function_explorer_panel.py / signal_lab_panel.py / fractal_gpu_panel.py
 │   │   ├── geogebra_canvas.py / geogebra_algebra_panel.py / geometry_panel.py
 │   │   ├── algo_vis_panel.py / math_console.py / console.py / quiz_panel.py
-│   │   └── styles.qss                 # 主题样式表
+│   │   ├── qss/                       # 全局 QSS 多文件模板（theme_manager 拼接渲染）
+│   │   ├── components/                # P1 基础组件库（Card / Field / IconButton …）
+│   │   └── web_theme.py               # WebEngine 主题桥（Qt 侧推送辅助）
 │   ├── plugins/                      # 内置插件（5 个）
 │   │   ├── plugin_3d_viewer/         # Three.js 3D 画板 v2.0.0（使用 C# FastMesh3D）
 │   │   ├── calculus_tools/           # 微积分工具（导数 / 积分 / 极限 / 泰勒）

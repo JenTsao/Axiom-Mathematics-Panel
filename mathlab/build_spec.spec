@@ -17,7 +17,7 @@ jupyter_datas += collect_data_files('ipykernel')
 # 注意：路径相对于项目根目录（build_spec.spec 所在位置）
 app_datas = [
     ('mathlab/locale', 'mathlab/locale'),           # 多语言文件
-    ('mathlab/ui/styles.qss', 'mathlab/ui'),         # 全局样式
+    ('mathlab/ui/qss', 'mathlab/ui/qss'),            # 全局样式（多文件模板）
     ('mathlab/ui/icons', 'mathlab/ui/icons'),       # SVG 图标
     ('mathlab/docs', 'mathlab/docs'),               # 文档
     ('mathlab/resources', 'mathlab/resources'),     # 资源文件

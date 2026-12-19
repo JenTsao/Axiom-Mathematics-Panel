@@ -12,9 +12,10 @@
 
     body, html {
       width: 100%; height: 100%;
-      background: #13131A;
+      /* P1 Web 主题桥：优先取主题 token 变量，未注入时回落原暗色样式 */
+      background: var(--ml-bg-canvas, #13131A);
       font-family: 'Consolas', 'Courier New', monospace;
-      color: #d4d4d4;
+      color: var(--ml-fg-primary, #d4d4d4);
       overflow: hidden;
     }
 
@@ -22,23 +23,23 @@
     #toolbar {
       display: flex; align-items: center; gap: 8px;
       padding: 6px 12px;
-      background: #1E1E28;
-      border-bottom: 1px solid #2E2E42;
+      background: var(--ml-bg-surface, #1E1E28);
+      border-bottom: 1px solid var(--ml-border-subtle, #2E2E42);
       height: 38px;
     }
     #toolbar .title {
-      color: #00A67E; font-weight: bold; font-size: 12px;
+      color: var(--ml-success, #00A67E); font-weight: bold; font-size: 12px;
       flex: 1;
     }
     .tb-btn {
-      background: #252535; color: #9CDCFE;
-      border: 1px solid #3A3A52; border-radius: 4px;
+      background: var(--ml-bg-elevated, #252535); color: var(--ml-fg-secondary, #9CDCFE);
+      border: 1px solid var(--ml-border-strong, #3A3A52); border-radius: 4px;
       padding: 2px 10px; font-size: 11px; cursor: pointer;
       transition: all .15s;
     }
-    .tb-btn:hover { background: #2E2E44; color: white; }
+    .tb-btn:hover { background: var(--ml-bg-hover, #2E2E44); color: var(--ml-fg-primary, white); }
     #status {
-      font-size: 10px; color: #6A6A7A;
+      font-size: 10px; color: var(--ml-fg-muted, #6A6A7A);
       white-space: nowrap;
     }
 
@@ -46,19 +47,20 @@
     #chart-container {
       width: 100%;
       height: calc(100vh - 38px);
+      background: var(--ml-bg-canvas, #13131A);
     }
 
     /* ── 欢迎占位 ── */
     #placeholder {
       position: absolute; top: 50%; left: 50%;
       transform: translate(-50%, -50%);
-      text-align: center; color: #3A3A52;
+      text-align: center; color: var(--ml-fg-muted, #3A3A52);
       pointer-events: none;
     }
     #placeholder h2 { font-size: 28px; margin-bottom: 8px; }
     #placeholder p  { font-size: 13px; line-height: 1.8; }
     #placeholder code {
-      color: #569CD6; background: #1E1E28;
+      color: var(--ml-accent-hover, #569CD6); background: var(--ml-bg-surface, #1E1E28);
       padding: 1px 6px; border-radius: 3px;
     }
   </style>
@@ -92,24 +94,53 @@
   var myChart = echarts.init(document.getElementById('chart-container'), 'dark', {
     renderer: 'canvas'
   });
+  var currentChartTheme = 'dark';
   var pythonBackend = null;
   var dataZoomEnabled = true;
+
+  // P1 Web 主题桥：读取注入到 :root 的 token 变量，取不到时回落原硬编码色
+  function mlVar(name, fallback) {
+    try {
+      var value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      return value || fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  // P1 Web 主题桥钩子：theme_bridge 注入脚本调用，按主题重建 ECharts 实例并尽量保留当前图表
+  window.__mathlabApplyTheme = function (themeName) {
+    var target = themeName === 'dark' ? 'dark' : 'light';
+    if (target === currentChartTheme) return;
+    var lastOption = null;
+    try { lastOption = myChart.getOption(); } catch (e) {}
+    try { myChart.dispose(); } catch (e) {}
+    myChart = echarts.init(document.getElementById('chart-container'), target === 'dark' ? 'dark' : null, {
+      renderer: 'canvas'
+    });
+    currentChartTheme = target;
+    if (lastOption) {
+      try { myChart.setOption(lastOption, true); } catch (e) {}
+    }
+    if (typeof bindChartEvents === 'function') bindChartEvents();
+    myChart.resize();
+  };
 
   // ── Qt WebChannel 连接 ─────────────────────────────────────────────────────
   if (typeof QWebChannel !== 'undefined') {
     new QWebChannel(qt.webChannelTransport, function(channel) {
       pythonBackend = channel.objects.py_bridge;
-      setStatus('ECharts 引擎就绪', '#00A67E');
+      setStatus('ECharts 引擎就绪', mlVar('--ml-success', '#00A67E'));
       if (pythonBackend) pythonBackend.js_log('ECharts 渲染引擎已就绪');
     });
   } else {
-    setStatus('独立模式（无 WebChannel）', '#F0A500');
+    setStatus('独立模式（无 WebChannel）', mlVar('--ml-warning', '#F0A500'));
   }
 
   // ── 占位显隐 ───────────────────────────────────────────────────────────────
   function showPlaceholder() {
     document.getElementById('placeholder').style.display = 'block';
-    setStatus('等待数据...', '#6A6A7A');
+    setStatus('等待数据...', mlVar('--ml-fg-muted', '#6A6A7A'));
   }
   function hidePlaceholder() {
     document.getElementById('placeholder').style.display = 'none';
@@ -118,7 +149,7 @@
   function setStatus(msg, color) {
     var el = document.getElementById('status');
     el.textContent = msg;
-    el.style.color = color || '#6A6A7A';
+    el.style.color = color || mlVar('--ml-fg-muted', '#6A6A7A');
   }
 
   function toggleDataZoom() {
@@ -132,7 +163,7 @@
           notMerge: true,
           lazyUpdate: false
       });
-      setStatus('✓ 复杂图表渲染完毕', '#00A67E');
+      setStatus('✓ 复杂图表渲染完毕', mlVar('--ml-success', '#00A67E'));
   };
 
   // ── 核心渲染函数（支持旧协议 renderChart 向后兼容）───────────────────────
@@ -145,7 +176,7 @@
         x:     payload.x_data,
         y:     payload.y_data,
         title: payload.title || '数据图表',
-        color: '#007ACC',
+        color: mlVar('--ml-accent-base', '#007ACC'),
         area:  true,
         smooth: true
       };
@@ -166,7 +197,7 @@
     var x      = payload.x      || [];
     var y      = payload.y      || [];
     var title  = payload.title  || '图表';
-    var color  = payload.color  || '#4EC9B0';
+    var color  = payload.color  || mlVar('--ml-obj-function', '#4EC9B0');
     var smooth = payload.smooth !== false;
     var area   = payload.area   === true;
 
@@ -248,21 +279,21 @@
       animationDuration: 400,
       title: {
         text: title,
-        textStyle: { color: '#D4D4D4', fontSize: 13, fontWeight: 'normal' },
+        textStyle: { color: mlVar('--ml-fg-primary', '#D4D4D4'), fontSize: 13, fontWeight: 'normal' },
         left: 14, top: 8
       },
       tooltip: {
         trigger: (type === 'scatter' || type === 'stem') ? 'item' : 'axis',
-        axisPointer: { type: 'cross', lineStyle: { color: '#555' } },
-        backgroundColor: '#1E1E28',
-        borderColor: '#3A3A52',
-        textStyle: { color: '#D4D4D4', fontSize: 11 }
+        axisPointer: { type: 'cross', lineStyle: { color: mlVar('--ml-fg-muted', '#555') } },
+        backgroundColor: mlVar('--ml-bg-elevated', '#1E1E28'),
+        borderColor: mlVar('--ml-border-strong', '#3A3A52'),
+        textStyle: { color: mlVar('--ml-fg-primary', '#D4D4D4'), fontSize: 11 }
       },
       dataZoom: dataZoomEnabled ? [
         { type: 'inside', xAxisIndex: 0 },
         { type: 'slider', xAxisIndex: 0, height: 20,
-          backgroundColor: '#1A1A28', fillerColor: color + '33',
-          borderColor: '#3A3A52', handleStyle: { color: color } }
+          backgroundColor: mlVar('--ml-bg-inset', '#1A1A28'), fillerColor: color + '33',
+          borderColor: mlVar('--ml-border-strong', '#3A3A52'), handleStyle: { color: color } }
       ] : [],
       grid: {
         left: '6%', right: '4%',
@@ -272,21 +303,21 @@
       xAxis: {
         type: xAxisType,
         data: (xAxisType === 'category') ? x : undefined,
-        axisLine:  { lineStyle: { color: '#3A3A52' } },
-        axisLabel: { color: '#6A6A7A', fontSize: 10 },
-        splitLine: { lineStyle: { color: '#252535' } }
+        axisLine:  { lineStyle: { color: mlVar('--ml-border-strong', '#3A3A52') } },
+        axisLabel: { color: mlVar('--ml-fg-muted', '#6A6A7A'), fontSize: 10 },
+        splitLine: { lineStyle: { color: mlVar('--ml-border-subtle', '#252535') } }
       },
       yAxis: {
         type: 'value',
-        axisLine:  { lineStyle: { color: '#3A3A52' } },
-        axisLabel: { color: '#6A6A7A', fontSize: 10 },
-        splitLine: { lineStyle: { color: '#252535', type: 'dashed' } }
+        axisLine:  { lineStyle: { color: mlVar('--ml-border-strong', '#3A3A52') } },
+        axisLabel: { color: mlVar('--ml-fg-muted', '#6A6A7A'), fontSize: 10 },
+        splitLine: { lineStyle: { color: mlVar('--ml-border-subtle', '#252535'), type: 'dashed' } }
       },
       series: series
     };
 
     myChart.setOption(option, { notMerge: true });
-    setStatus('✓ ' + x.length + ' 个数据点 · ' + type, '#00A67E');
+    setStatus('✓ ' + x.length + ' 个数据点 · ' + type, mlVar('--ml-success', '#00A67E'));
 
     if (pythonBackend) {
       pythonBackend.js_log('图表已渲染 · 类型=' + type + ' · ' + x.length + ' 个点');
@@ -294,17 +325,20 @@
   }
 
   // ── 图表点击回调 ───────────────────────────────────────────────────────────
-  myChart.on('click', function(params) {
-    if (pythonBackend) {
-      var xVal = Array.isArray(params.data) ? params.data[0] : parseFloat(params.name);
-      var yVal = Array.isArray(params.data) ? params.data[1] : parseFloat(params.value);
-      pythonBackend.handle_chart_click(
-        params.seriesName || '',
-        isNaN(xVal) ? 0 : xVal,
-        isNaN(yVal) ? 0 : yVal
-      );
-    }
-  });
+  function bindChartEvents() {
+    myChart.on('click', function(params) {
+      if (pythonBackend) {
+        var xVal = Array.isArray(params.data) ? params.data[0] : parseFloat(params.name);
+        var yVal = Array.isArray(params.data) ? params.data[1] : parseFloat(params.value);
+        pythonBackend.handle_chart_click(
+          params.seriesName || '',
+          isNaN(xVal) ? 0 : xVal,
+          isNaN(yVal) ? 0 : yVal
+        );
+      }
+    });
+  }
+  bindChartEvents();
 
   // ── 窗口自适应 ─────────────────────────────────────────────────────────────
   window.addEventListener('resize', function() { myChart.resize(); });

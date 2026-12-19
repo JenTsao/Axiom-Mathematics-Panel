@@ -1,0 +1,164 @@
+/* ── 20_pages.qss：§4 Page — PreferencesDialog 专属（QDialog#preferencesDialog 前缀） ── */
+
+/* ═══════ §4 Page — PreferencesDialog 专属（QDialog#preferencesDialog 前缀） ═══════
+   对应 R-03：preferences_dialog.py 的 55 处内联全部迁入此处。
+   全部以 #preferencesDialog 命名空间前缀，防止泄漏到主窗口。 */
+
+QDialog#preferencesDialog {
+    background-color: ${bg_base};
+    color: ${fg_primary};
+}
+QDialog#preferencesDialog QWidget#prefHeader {
+    background: ${bg_elevated};
+    border-bottom: 1px solid ${border_subtle};
+}
+QDialog#preferencesDialog QWidget#prefFooter {
+    background: ${bg_elevated};
+    border-top: 1px solid ${border_subtle};
+}
+QDialog#preferencesDialog QLabel#prefTitle {
+    font-size: 18px;
+    font-weight: 600;
+    color: ${fg_primary};
+    background: transparent;
+}
+QDialog#preferencesDialog QPushButton#prefCloseBtn {
+    background: transparent;
+    border: none;
+    font-size: 16px;
+    color: ${fg_muted};
+    min-height: 24px;
+}
+QDialog#preferencesDialog QPushButton#prefCloseBtn:hover {
+    background: ${bg_hover};
+    color: ${fg_primary};
+    border-radius: 4px;
+}
+
+/* 侧边 Tab（West）导航 */
+QDialog#preferencesDialog QTabWidget::pane {
+    border: none;
+    border-left: 1px solid ${border_subtle};
+    background: ${bg_elevated};
+}
+QDialog#preferencesDialog QTabBar {
+    background: ${bg_surface};
+}
+QDialog#preferencesDialog QTabBar::tab {
+    padding: 12px 20px;
+    text-align: left;
+    min-width: 150px;
+    font-size: 13px;      /* font.size.base */
+    font-weight: 400;
+    color: ${fg_secondary};
+    border-bottom: 1px solid ${border_subtle};
+    border-radius: 0;
+}
+QDialog#preferencesDialog QTabBar::tab:selected {
+    background: ${bg_elevated};
+    color: ${accent_base};
+    font-weight: 600;
+    border-left: 3px solid ${accent_base};
+    border-right: none;
+    border-bottom: 1px solid ${border_subtle};
+}
+QDialog#preferencesDialog QTabBar::tab:hover:!selected {
+    background: ${bg_hover};
+}
+
+/* 表单区卡片与控件 */
+QDialog#preferencesDialog QWidget#prefCard {
+    background: ${bg_surface};
+    border-radius: 8px;
+}
+QDialog#preferencesDialog QLabel#prefSectionTitle {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: ${accent_base};
+    padding-bottom: 8px;
+    border-bottom: 1px solid ${border_subtle};
+    background: transparent;
+}
+QDialog#preferencesDialog QLabel {
+    font-size: 12px;      /* font.size.sm */
+    color: ${fg_secondary};
+    background: transparent;
+}
+QDialog#preferencesDialog QCheckBox {
+    font-size: 13px;
+    color: ${fg_primary};
+}
+
+/* 底部操作按钮 */
+QDialog#preferencesDialog QPushButton#prefSecondaryBtn {
+    background: transparent;
+    border: 1px solid ${border_strong};
+    color: ${fg_primary};
+    padding: 8px 20px;
+    border-radius: 4px;
+    font-size: 14px;
+}
+QDialog#preferencesDialog QPushButton#prefSecondaryBtn:hover {
+    background: ${bg_hover};
+}
+QDialog#preferencesDialog QPushButton#prefSecondaryBtn:disabled {
+    color: ${fg_muted};
+    border-color: ${border_subtle};
+}
+QDialog#preferencesDialog QPushButton#prefPrimaryBtn {
+    background: ${accent_base};
+    color: ${fg_onAccent};
+    border: none;
+    padding: 8px 24px;
+    border-radius: 4px;
+    font-size: 14px;
+    font-weight: 600;
+}
+QDialog#preferencesDialog QPushButton#prefPrimaryBtn:hover {
+    background: ${accent_hover};
+}
+QDialog#preferencesDialog QPushButton#prefPrimaryBtn:pressed {
+    background: ${accent_pressed};
+}
+
+/* 快捷键表格 */
+QDialog#preferencesDialog QTableWidget {
+    border: 1px solid ${border_subtle};
+    border-radius: 4px;
+    background: ${bg_elevated};
+}
+QDialog#preferencesDialog QTableWidget::item {
+    padding: 8px 12px;
+}
+QDialog#preferencesDialog QTableWidget::item:hover {
+    background: ${bg_hover};
+}
+QDialog#preferencesDialog QHeaderView::section {
+    background: ${bg_surface};
+    color: ${fg_secondary};
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    border: none;
+    border-bottom: 1px solid ${border_subtle};
+}
+
+/* 危险区（恢复出厂） */
+QDialog#preferencesDialog QLabel#prefDangerLabel {
+    color: ${danger};
+    font-weight: 600;
+}
+QDialog#preferencesDialog QPushButton#prefDangerBtn {
+    background: transparent;
+    border: 1px solid ${danger};
+    color: ${danger};
+    padding: 8px 16px;
+    border-radius: 4px;
+    font-size: 13px;
+    min-height: 24px;
+}
+QDialog#preferencesDialog QPushButton#prefDangerBtn:hover {
+    background: ${bg_hover};
+}
+
