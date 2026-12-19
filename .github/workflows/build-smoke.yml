@@ -142,7 +142,8 @@ jobs:
         run: |
           set -euo pipefail
           test -d dist/MathLab || { echo "::error::dist/MathLab 目录缺失"; exit 1; }
-          test -x dist/MathLab/mathlab || { echo "::error::主可执行文件缺失"; exit 1; }
+          # 可执行文件名取自 mathlab.spec 的 EXE(name='MathLab')，Linux 区分大小写
+          test -x dist/MathLab/MathLab || { echo "::error::主可执行文件缺失"; exit 1; }
           for p in dist/MathLab/_internal/locale dist/MathLab/_internal; do
             test -e "$p" || echo "::warning::未找到 $p（ONEDIR 布局可能不同，仅提示）"
           done
@@ -154,7 +155,7 @@ jobs:
         shell: pwsh
         run: |
           if (-not (Test-Path 'dist/MathLab')) { Write-Error 'dist/MathLab 目录缺失'; exit 1 }
-          if (-not (Test-Path 'dist/MathLab/mathlab.exe')) { Write-Error '主可执行文件缺失'; exit 1 }
+          if (-not (Test-Path 'dist/MathLab/MathLab.exe')) { Write-Error '主可执行文件缺失'; exit 1 }
           Write-Host "ONEDIR 产物结构检查通过"
           Get-ChildItem dist/MathLab | Select-Object -First 10 Name
 
