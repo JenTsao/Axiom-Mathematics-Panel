@@ -214,7 +214,8 @@
     "memory_disabled": "**[Memory]** File memory system is disabled in preferences.",
     "memory_distilled": "**[Memory]** Archived {count} stale log files.",
     "memory_clear_hint": "**[Memory]** Clearing requires confirmation: `/memory clear confirm`.",
-    "memory_cleared": "**[Memory]** Cleared, removed {count} memory files."
+    "memory_cleared": "**[Memory]** Cleared, removed {count} memory files.",
+    "tool_round_limit": "**[Notice]** This request reached the tool-call round limit ({count}) and will not call more tools."
   },
   "algo_vis": {
     "title": "Algorithm Visualization",

@@ -115,20 +115,37 @@ class TestToolCallAccumulation:
     def test_emit_tool_calls_parses_json_and_survives_bad_json(self):
         emitted = []
         worker = AIEngineWorker.__new__(AIEngineWorker)
-        worker.tool_call_received = types.SimpleNamespace(emit=lambda name, args: emitted.append((name, args)))
+        worker.tool_call_received = types.SimpleNamespace(
+            emit=lambda name, args, call_id: emitted.append((name, args, call_id))
+        )
         worker.state_changed = types.SimpleNamespace(emit=lambda _s: None)
 
-        worker._emit_tool_calls(
+        records = worker._emit_tool_calls(
             {
-                0: {"name": "draw", "arguments": '{"x": 1}'},
+                0: {"name": "draw", "arguments": '{"x": 1}', "id": "call_real"},
                 1: {"name": "broken", "arguments": "{not json"},
                 2: {"name": "empty", "arguments": ""},
             }
         )
 
-        assert emitted[0] == ("draw", {"x": 1})
-        assert emitted[1] == ("broken", {})
-        assert emitted[2] == ("empty", {})
+        assert emitted[0] == ("draw", {"x": 1}, "call_real")
+        assert emitted[1][:2] == ("broken", {})
+        assert emitted[2][:2] == ("empty", {})
+        # 缺失 id 时自动生成，且同一轮内互不相同
+        assert emitted[1][2].startswith("call_") and emitted[2][2].startswith("call_")
+        assert len({call_id for _, _, call_id in emitted}) == 3
+        assert [r["id"] for r in records] == [c for _, _, c in emitted]
+
+    @pytest.mark.unit
+    def test_accumulate_keeps_call_id_from_first_chunk(self):
+        buffer = {}
+        first = self._delta(0, name="draw", arguments="{}")
+        first.id = "call_abc"
+        AIEngineWorker._accumulate_tool_call(buffer, first)
+        AIEngineWorker._accumulate_tool_call(buffer, self._delta(0, arguments='{"a":1}'))
+
+        assert buffer[0]["id"] == "call_abc"
+        assert buffer[0]["arguments"] == "{}" + '{"a":1}'
 
 
 class TestStreamConsumption:

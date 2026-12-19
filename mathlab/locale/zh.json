@@ -214,7 +214,8 @@
     "memory_disabled": "**[记忆]** 文件式记忆系统已在偏好设置中关闭。",
     "memory_distilled": "**[记忆]** 已蒸馏归档 {count} 份过期日志。",
     "memory_clear_hint": "**[记忆]** 清空操作需二次确认，请输入 `/memory clear confirm`。",
-    "memory_cleared": "**[记忆]** 已清空，共删除 {count} 个记忆文件。"
+    "memory_cleared": "**[记忆]** 已清空，共删除 {count} 个记忆文件。",
+    "tool_round_limit": "**[提示]** 本次请求已达到工具调用轮数上限（{count} 轮），已停止继续调用工具。"
   },
   "algo_vis": {
     "title": "算法可视化",

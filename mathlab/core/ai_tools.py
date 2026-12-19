@@ -320,6 +320,42 @@ AVAILABLE_TOOLS = [
 
 
 # ============================================================
+#  工具结果文案 (Tool Result Messages)
+#  工具执行后回填给模型的结构化结果。这些文本是发给模型的数据而非 UI 文案，
+#  因此集中定义在这里（不进入 locale）。
+# ============================================================
+
+RESULT_QUIZ_CREATED = "测验卡片已生成并展示在对话中，请等待学生作答。"
+RESULT_QUIZ_FAILED = "生成测验卡片失败：{error}"
+RESULT_TEACHING_PLAN = "教学计划已提交：{topic}，共 {count} 步，等待用户点击开始讲解。"
+RESULT_TEACHING_PLAN_FAILED = "解析教学计划失败：{error}"
+RESULT_DRAW_DRAFTED = "图形已以草稿模式绘制到画板，用户可以在画板上采纳或撤销。"
+RESULT_DRAW_ENGINE_MISSING = "画板引擎不可用，无法绘图。"
+RESULT_DRAW_RETRIES_EXHAUSTED = "已尝试 3 次修正仍然失败，草稿已撤销，请改用文字说明。"
+RESULT_SPEAK_CREATED = "已在 {name} 旁生成讲解气泡。"
+RESULT_SPEAK_TARGET_MISSING = "画板上没有名为 {name} 的元素，无法生成讲解气泡。"
+RESULT_SPEAK_CANVAS_MISSING = "画板不可用，无法生成讲解气泡。"
+RESULT_SPEAK_FAILED = "生成空间气泡失败：{error}"
+RESULT_HIGHLIGHT_DONE = "已高亮画板元素：{names}。"
+RESULT_HIGHLIGHT_CANVAS_MISSING = "画板不可用，无法高亮元素。"
+RESULT_HIGHLIGHT_FAILED = "高亮指令执行失败：{error}"
+RESULT_MEMORY_EMPTY = "记忆内容不能为空。"
+RESULT_MEMORY_SAVED = "记忆已写入，之后的对话会自动参考这条记忆。"
+RESULT_MEMORY_FAILED = "记忆写入失败（记忆功能可能已被禁用）。"
+RESULT_UNKNOWN_TOOL = "未知工具：{name}"
+
+
+def tool_ok(summary: str) -> dict:
+    """构造成功的工具结果。"""
+    return {"ok": True, "summary": summary}
+
+
+def tool_error(error: str) -> dict:
+    """构造失败的工具结果；``error`` 会被回填给模型以便其自行修正。"""
+    return {"ok": False, "error": error}
+
+
+# ============================================================
 #  工具参数校验层 (Tool Parameter Validation)
 #  在工具执行前验证参数类型和边界，防止无效输入导致崩溃
 # ============================================================

@@ -28,7 +28,30 @@ from PySide6.QtWidgets import (
 from mathlab.core.agent_memory import get_file_memory
 from mathlab.core.agent_registry import get_agent
 from mathlab.core.ai_manager import AIProvider, AIRequestConfig, AIState
-from mathlab.core.ai_tools import AVAILABLE_TOOLS, validate_tool_call
+from mathlab.core.ai_tools import (
+    AVAILABLE_TOOLS,
+    RESULT_DRAW_DRAFTED,
+    RESULT_DRAW_ENGINE_MISSING,
+    RESULT_DRAW_RETRIES_EXHAUSTED,
+    RESULT_HIGHLIGHT_CANVAS_MISSING,
+    RESULT_HIGHLIGHT_DONE,
+    RESULT_HIGHLIGHT_FAILED,
+    RESULT_MEMORY_EMPTY,
+    RESULT_MEMORY_FAILED,
+    RESULT_MEMORY_SAVED,
+    RESULT_QUIZ_CREATED,
+    RESULT_QUIZ_FAILED,
+    RESULT_SPEAK_CANVAS_MISSING,
+    RESULT_SPEAK_CREATED,
+    RESULT_SPEAK_FAILED,
+    RESULT_SPEAK_TARGET_MISSING,
+    RESULT_TEACHING_PLAN,
+    RESULT_TEACHING_PLAN_FAILED,
+    RESULT_UNKNOWN_TOOL,
+    tool_error,
+    tool_ok,
+    validate_tool_call,
+)
 from mathlab.core.async_workers import TaskWorker
 from mathlab.core.context_assembler import ContextAssembler
 from mathlab.core.jupyter_manager import get_jupyter_sandbox
@@ -635,11 +658,11 @@ class AIToolsPanel(QDockWidget):
     # ------------------------------------------------------------------
     # 文件式记忆（Codex 风格：Markdown 文件即记忆）
     # ------------------------------------------------------------------
-    def _handle_save_memory(self, args_dict: dict):
-        """处理 AI 主动发起的 ``save_memory`` 工具调用。"""
+    def _handle_save_memory(self, args_dict: dict) -> dict:
+        """处理 AI 主动发起的 ``save_memory`` 工具调用，返回结构化结果。"""
         fact = (args_dict.get("fact") or "").strip()
         if not fact:
-            return
+            return tool_error(RESULT_MEMORY_EMPTY)
 
         target = args_dict.get("target", "curated")
         scope = args_dict.get("scope", "project")
@@ -651,8 +674,9 @@ class AIToolsPanel(QDockWidget):
 
         if ok:
             self.chat_display.add_message("ai", t("ai_tools.memory_saved", fact=fact))
-        else:
-            self.chat_display.add_message("ai", t("ai_tools.memory_save_failed"))
+            return tool_ok(RESULT_MEMORY_SAVED)
+        self.chat_display.add_message("ai", t("ai_tools.memory_save_failed"))
+        return tool_error(RESULT_MEMORY_FAILED)
 
     def _handle_remember(self, text: str):
         """/remember <内容>：写入长期记忆 MEMORY.md。"""
@@ -724,11 +748,27 @@ class AIToolsPanel(QDockWidget):
             lines.append("\n" + t("ai_tools.memory_empty"))
         self.chat_display.add_message("ai", "\n".join(lines))
 
+    def _connect_manager_signals(self, ai_manager) -> None:
+        """连接 AIManager 的请求级提示信号（对同一管理器只连接一次）。"""
+        manager_id = id(ai_manager)
+        if getattr(self, "_connected_manager_id", None) == manager_id:
+            return
+        self._connected_manager_id = manager_id
+        try:
+            ai_manager.tool_round_limit_reached.connect(self._on_tool_round_limit)
+        except (AttributeError, TypeError):
+            # 测试替身或旧版管理器没有该信号：仅缺少提示，不影响主流程
+            logger.debug("AIManager 未提供 tool_round_limit_reached 信号")
+
+    def _on_tool_round_limit(self, rounds: int) -> None:
+        self.chat_display.add_message("ai", t("ai_tools.tool_round_limit", count=rounds))
+
     def on_send_message(self):
         if self.is_generating:
             main_win = self.window()
-            if hasattr(main_win, "ai_manager") and getattr(main_win.ai_manager, "current_worker", None):
-                main_win.ai_manager.current_worker.cancel()
+            ai_manager = getattr(main_win, "ai_manager", None)
+            if ai_manager is not None:
+                ai_manager.cancel_current_task()
             self.on_request_finished(was_cancelled=True)
             self.chat_display.add_message("ai", "*[已停止生成]*")
             return
@@ -784,6 +824,7 @@ class AIToolsPanel(QDockWidget):
         self._last_user_text = user_text
 
         if hasattr(main_win, "ai_manager"):
+            self._connect_manager_signals(main_win.ai_manager)
             main_win.ai_manager.ask(
                 user_prompt=user_text,
                 system_prompt=dynamic_system_prompt,
@@ -795,6 +836,7 @@ class AIToolsPanel(QDockWidget):
                 on_usage=self._on_usage_reported,
                 on_finish=self.on_request_finished,
                 on_error=self.on_request_error,
+                on_round_end=self.chat_display.finalize_streaming_message,
             )
             self.breath_anim = start_breathing_effect(self.send_button)
         else:
@@ -847,6 +889,9 @@ class AIToolsPanel(QDockWidget):
     def _execute_with_reflection(self, tool_name: str, args_dict: dict, retry_count: int):
         """
         核心反思机制：带最大尝试次数的智能容错执行器
+
+        Returns:
+            结构化工具结果；返回 ``None`` 表示已另起一次修复请求，由新请求接管后续流程。
         """
         MAX_RETRIES = 3
 
@@ -858,7 +903,7 @@ class AIToolsPanel(QDockWidget):
             self.action_label.setText("❌ 执行中止")
             if engine and hasattr(engine, "discard_draft"):
                 engine.discard_draft()
-            return
+            return tool_error(RESULT_DRAW_RETRIES_EXHAUSTED)
 
         try:
             commands = args_dict.get("commands", [])
@@ -879,6 +924,9 @@ class AIToolsPanel(QDockWidget):
                 self.action_label.setText("✅ 画图完成")
 
                 self.chat_display.add_message("ai", "✨ *AI 助教正在您的画板上绘制...*")
+                return tool_ok(RESULT_DRAW_DRAFTED)
+
+            return tool_error(RESULT_DRAW_ENGINE_MISSING)
 
         except Exception as e:
             error_msg = str(e)
@@ -888,27 +936,29 @@ class AIToolsPanel(QDockWidget):
             import json
 
             reflection_prompt = f"""
-你在调用 `{tool_name}` 时发生了严重的运行时错误！
-❌ 错误信息详情：
-{error_msg}
+            你在调用 `{tool_name}` 时发生了严重的运行时错误！
+            ❌ 错误信息详情：
+            {error_msg}
 
-原参数输出：
-{json.dumps(args_dict, ensure_ascii=False)}
+            原参数输出：
+            {json.dumps(args_dict, ensure_ascii=False)}
 
-请立刻反思错误原因（如：是否引用了未创建的点？是否参数名称写错了？）。
-根据当前的画板状态，修正你的逻辑，并**直接再次调用画图工具**。禁止输出废话。
-"""
+            请立刻反思错误原因（如：是否引用了未创建的点？是否参数名称写错了？）。
+            根据当前的画板状态，修正你的逻辑，并**直接再次调用画图工具**。禁止输出废话。
+            """
             if hasattr(main_window, "ai_manager"):
                 self._nested_ask_in_progress = True
                 self.chat_input.setEnabled(False)
                 main_window.ai_manager.ask(
                     user_prompt=reflection_prompt,
-                    system_prompt="你是一个具备极强自我反省能力的数学专家。当系统报错时，你必须通过再次调用工具来修复它。",
+                    system_prompt="你是一个拥有自我纠错能力的数学专家。系统提示你刚才调用绘图工具出现了运行时错误，请务必再次调用工具进行修正！",
                     tools=get_agent(self.current_agent_id).tools,
                     on_tool=lambda name, new_args: self._execute_with_reflection(name, new_args, retry_count + 1),
                     on_finish=self._on_nested_request_finished,
-                    on_error=lambda err: logger.error("静默修复网络异常: %s", err),
+                    on_error=lambda err: logger.error("反思修复请求异常: %s", err),
                 )
+                return None
+            return tool_error(error_msg)
 
     def _handle_agent_handoff(self, args_dict: dict):
         """核心路由引擎：处理智能体之间的无缝切换"""
@@ -960,6 +1010,14 @@ class AIToolsPanel(QDockWidget):
             logger.error("Agent 接力失败: %s", e)
 
     def on_tool_call_received(self, tool_name, args_dict):
+        """执行模型发起的工具调用，并把结构化结果交回 ``AIManager`` 回填给模型。
+
+        Returns:
+            工具结果字典（``ok`` 加 ``summary`` 或 ``error``）。返回 ``None`` 表示该工具
+            自行接管后续流程（如专家接力会另起一次请求），不需要回填。
+        """
+        # 本回合的流式文本先固化，避免工具提示消息把正在输出的内容清掉
+        self.chat_display.finalize_streaming_message()
         main_window = self.window()
 
         # === 工具参数校验 ===
@@ -970,7 +1028,7 @@ class AIToolsPanel(QDockWidget):
                 "ai",
                 f"⚠️ **[参数校验失败]** 工具 `{tool_name}` 的参数无效：\n\n> {error_msg}",
             )
-            return
+            return tool_error(error_msg)
 
         # === 审计日志 ===
         import time
@@ -982,6 +1040,15 @@ class AIToolsPanel(QDockWidget):
             list(args_dict.keys()) if isinstance(args_dict, dict) else "N/A",
         )
 
+        result = self._dispatch_tool_call(tool_name, args_dict, main_window)
+
+        # === 审计日志：记录完成 ===
+        _elapsed = time.time() - _start_time
+        logger.info("工具调用完成: tool=%s, 耗时=%.3fs", tool_name, _elapsed)
+        return result
+
+    def _dispatch_tool_call(self, tool_name: str, args_dict: dict, main_window) -> dict:
+        """按工具名分发执行，返回结构化结果（见 ``on_tool_call_received``）。"""
         if tool_name == "submit_teaching_plan":
             try:
                 self.active_plan_steps = args_dict.get("steps", [])
@@ -1002,19 +1069,29 @@ class AIToolsPanel(QDockWidget):
                 # 💡 触发平滑展开动画
                 self.plan_box.expand_silently()
 
+                return tool_ok(RESULT_TEACHING_PLAN.format(topic=topic, count=len(self.active_plan_steps)))
             except Exception as e:
                 logger.error("解析大纲 JSON 失败: %s", e)
-        elif tool_name == "transfer_to_agent":
+                return tool_error(RESULT_TEACHING_PLAN_FAILED.format(error=e))
+
+        if tool_name == "transfer_to_agent":
+            # 接力会另起一次请求，后续流程由新专家接管
             self._handle_agent_handoff(args_dict)
-        elif tool_name == "generate_math_quiz":
+            return None
+
+        if tool_name == "generate_math_quiz":
             try:
                 quiz_card = QuizCardWidget(args_dict, main_window.ai_manager)
                 self.card_layout.addWidget(quiz_card)
+                return tool_ok(RESULT_QUIZ_CREATED)
             except Exception as e:
                 logger.error("生成测验卡片失败: %s", e)
-        elif tool_name == "execute_geometry_draw":
-            self._execute_with_reflection(tool_name, args_dict, retry_count=0)
-        elif tool_name == "speak_at_location":
+                return tool_error(RESULT_QUIZ_FAILED.format(error=e))
+
+        if tool_name == "execute_geometry_draw":
+            return self._execute_with_reflection(tool_name, args_dict, retry_count=0)
+
+        if tool_name == "speak_at_location":
             try:
                 target_name = args_dict.get("target_element")
                 text = args_dict.get("text")
@@ -1031,9 +1108,14 @@ class AIToolsPanel(QDockWidget):
                         tokens = get_tokens(get_current_theme())
                         magic_html = f"<div style='color: {tokens['obj.polygon']}; margin-left: 10px;'><i>📍 已在 {target_name} 旁生成讲解气泡</i></div><br>"
                         self.chat_display.append(magic_html)
+                        return tool_ok(RESULT_SPEAK_CREATED.format(name=target_name))
+                    return tool_error(RESULT_SPEAK_TARGET_MISSING.format(name=target_name))
+                return tool_error(RESULT_SPEAK_CANVAS_MISSING)
             except Exception as e:
                 logger.error("生成空间气泡失败: %s", e)
-        elif tool_name == "highlight_geometry_elements":
+                return tool_error(RESULT_SPEAK_FAILED.format(error=e))
+
+        if tool_name == "highlight_geometry_elements":
             try:
                 element_names = args_dict.get("element_names", [])
                 color = args_dict.get("color", "orange")
@@ -1043,14 +1125,16 @@ class AIToolsPanel(QDockWidget):
                     tokens = get_tokens(get_current_theme())
                     magic_html = f"<div style='background-color: {tokens['bg.elevated']}; color: {tokens['warning']}; padding: 8px; border-radius: 4px; border-left: 4px solid {tokens['warning']};'><i>🔦 激光笔已激活：正在引导关注 {', '.join(element_names)} </i></div><br>"
                     self.chat_display.append(magic_html)
+                    return tool_ok(RESULT_HIGHLIGHT_DONE.format(names=", ".join(element_names)))
+                return tool_error(RESULT_HIGHLIGHT_CANVAS_MISSING)
             except Exception as e:
                 logger.error("高亮指令执行失败: %s", e)
-        elif tool_name == "save_memory":
-            self._handle_save_memory(args_dict)
+                return tool_error(RESULT_HIGHLIGHT_FAILED.format(error=e))
 
-        # === 审计日志：记录完成 ===
-        _elapsed = time.time() - _start_time
-        logger.info("工具调用完成: tool=%s, 耗时=%.3fs", tool_name, _elapsed)
+        if tool_name == "save_memory":
+            return self._handle_save_memory(args_dict)
+
+        return tool_error(RESULT_UNKNOWN_TOOL.format(name=tool_name))
 
     def _render_draft_review_card(self):
         card_widget = QFrame()

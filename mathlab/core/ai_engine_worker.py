@@ -13,6 +13,7 @@
 
 import importlib
 import json
+import uuid
 from enum import Enum
 from typing import Any
 
@@ -117,7 +118,8 @@ class AIEngineWorker(QThread):
 
     state_changed = Signal(AIState)
     chunk_received = Signal(str)
-    tool_call_received = Signal(str, object)
+    # (工具名, 参数字典, tool_call_id)：id 供上层回填 tool 消息时配对
+    tool_call_received = Signal(str, object, str)
     usage_reported = Signal(int, int)
     finished_text = Signal(str)
     error_occurred = Signal(str)
@@ -222,15 +224,29 @@ class AIEngineWorker(QThread):
         elif tc.function and tc.function.name:
             buffer[idx]["name"] = tc.function.name
 
+        # tool_call_id 通常只在首个分片出现；缺失时由 _emit_tool_calls 兜底生成
+        call_id = getattr(tc, "id", None)
+        if call_id:
+            buffer[idx]["id"] = call_id
+
         if tc.function and tc.function.arguments:
             buffer[idx]["arguments"] += tc.function.arguments
 
-    def _emit_tool_calls(self, tool_calls_buffer: dict) -> None:
-        """把攒好的 tool_calls 逐个解析成参数字典并发出。"""
+    def _emit_tool_calls(self, tool_calls_buffer: dict) -> list:
+        """把攒好的 tool_calls 逐个解析成参数字典并发出。
+
+        Returns:
+            本轮发出的工具调用记录列表，每项含 ``id`` / ``name`` / ``args``。
+        """
         self.state_changed.emit(AIState.EXECUTING_TOOL)
-        for tc in tool_calls_buffer.values():
+        emitted = []
+        for idx in sorted(tool_calls_buffer):
+            tc = tool_calls_buffer[idx]
             try:
                 args = json.loads(tc["arguments"]) if tc["arguments"] else {}
             except (json.JSONDecodeError, TypeError):
                 args = {}
-            self.tool_call_received.emit(tc["name"], args)
+            call_id = tc.get("id") or f"call_{uuid.uuid4().hex[:16]}"
+            self.tool_call_received.emit(tc["name"], args, call_id)
+            emitted.append({"id": call_id, "name": tc["name"], "args": args})
+        return emitted

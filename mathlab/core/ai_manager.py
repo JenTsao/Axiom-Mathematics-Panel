@@ -34,7 +34,7 @@ from mathlab.core.ai_engine_worker import (
     describe_api_error,
 )
 from mathlab.core.ai_tools import GEOMETRY_DRAW_TOOL, execute_math_task
-from mathlab.core.memory_manager import ChatMemoryManager
+from mathlab.core.memory_manager import ChatMemoryManager, make_tool_call_record
 from mathlab.core.skill_manager import SkillLibrary
 from mathlab.utils.logger import get_logger
 
@@ -118,6 +118,9 @@ AI_WRITE_TIMEOUT = 30.0
 AI_POOL_TIMEOUT = 10.0
 AI_MAX_RETRIES = 2
 
+# 单次请求内允许的「模型调用工具 -> 结果回填 -> 续跑」最大轮数，防止工具循环失控
+AI_MAX_TOOL_ROUNDS = 5
+
 
 # 工具 Schema 统一从 ai_tools.py 导入（消除重复定义）
 DRAW_TOOL_SCHEMA = GEOMETRY_DRAW_TOOL  # 别名，供 quiz_panel 等模块使用
@@ -165,11 +168,16 @@ class AIManager(QObject):
     单一职责的全局 AI 调度中心
     """
 
+    # 工具调用轮数达到上限时发出（参数为已达的轮数），供 UI 提示用户
+    tool_round_limit_reached = Signal(int)
+
     def __init__(self, settings_manager=None):
         super().__init__()
         self.settings_manager = settings_manager
         self.client = None
         self.current_worker = None
+        # 进行中的工具循环状态；None 表示当前没有进行中的请求
+        self._active_request = None
         self.memory = ChatMemoryManager()
         # 文件式记忆系统（Codex 风格）：跨会话持久化的 Markdown 记忆，读取零副作用
         self.file_memory = get_file_memory()
@@ -215,42 +223,54 @@ class AIManager(QObject):
             self.client = None
 
     def abort_current_task(self):
+        """取消当前请求（含工具循环）并等待工作线程退出。"""
+        self.cancel_current_task()
         if self.current_worker and self.current_worker.isRunning():
-            self.current_worker.cancel()
             self.current_worker.wait(5000)
 
-    def ask(
+    def cancel_current_task(self):
+        """取消当前请求但不阻塞等待（供 UI 的“停止生成”使用）。"""
+        self._deactivate_request()
+        if self.current_worker and self.current_worker.isRunning():
+            self.current_worker.cancel()
+
+    def _deactivate_request(self):
+        """让进行中的工具循环失效：其后续信号一律忽略，不再续跑。"""
+        if self._active_request is not None:
+            self._active_request["active"] = False
+            self._active_request = None
+
+    def _supersede_running_worker(self):
+        """发起新请求前，先停掉仍在运行的旧工作线程。"""
+        if self.current_worker and self.current_worker.isRunning():
+            self.current_worker.cancel()
+            if not self.current_worker.wait(5000):
+                self.current_worker.disconnect()
+                # [BUG修复] 移除危险的 terminate()，改为警告并断开连接
+                logger.warning("AI Worker 未在 5 秒内停止，已断开信号连接")
+
+    def _build_request_messages(
         self,
         user_prompt: str,
-        system_prompt: str = "",
-        tools: list = None,  # noqa: E501
-        canvas_state: str = None,
-        on_state_change=None,
-        on_chunk=None,
-        on_tool=None,
-        on_usage=None,
-        on_finish=None,
-        on_error=None,
-    ):  # noqa: E501
-
-        if not self.client:
-            if on_error:
-                on_error("未配置 API Key。")
-            return
-
-        self.memory.add_message("user", user_prompt)
+        system_prompt: str,
+        canvas_state: Optional[str],
+        record_user_message: bool,
+    ) -> list:
+        """装配一轮请求的消息列表：对话历史 + 动态 system 提示词。"""
+        if record_user_message:
+            self.memory.add_message("user", user_prompt)
         messages = self.memory.get_context()
 
         dynamic_system_prompt = system_prompt
         if canvas_state and canvas_state != "{}":
             dynamic_system_prompt += f"""\n\n
-【系统自动注入的视觉环境上下文】
-你可以"看到"用户当前的画板状态。以下是画板上所有几何图形的实时 JSON 快照：
-```json
-{canvas_state}
-```
-当用户问"这个图怎么解"、"为什么我画的不对"等模糊问题时，请务必参考上述快照数据进行推导和回答。
-"""
+            【系统自动注入的视觉环境上下文】
+            你可以看到"用户当前的画板状态。以下是画板上所有几何图形的实时 JSON 快照：
+            ```json
+            {canvas_state}
+            ```
+            当用户问"这个图怎么画？为什么我画的不对"等模糊问题时，请务必参考上述快照数据进行推导和回答。
+            """
 
         # 注入文件式记忆（长期记忆 / 项目指令 / 近期日志），无内容时返回空串
         try:
@@ -265,35 +285,229 @@ class AIManager(QObject):
 
         if dynamic_system_prompt:
             messages.insert(0, {"role": "system", "content": dynamic_system_prompt})
+        return messages
 
-        if self.current_worker and self.current_worker.isRunning():
-            self.current_worker.cancel()
-            if not self.current_worker.wait(5000):
-                self.current_worker.disconnect()
-                # [BUG修复] 移除危险的 terminate()，改为警告并断开连接
-                logger.warning("AI Worker 未在 5 秒内停止，已断开信号连接")
+    def ask(
+        self,
+        user_prompt: str,
+        system_prompt: str = "",
+        tools: list = None,  # noqa: E501
+        canvas_state: str = None,
+        on_state_change=None,
+        on_chunk=None,
+        on_tool=None,
+        on_usage=None,
+        on_finish=None,
+        on_error=None,
+        on_round_end=None,
+    ):  # noqa: E501
+        """发起一次对话请求；模型调用工具时自动把结果回填并续跑。
 
-        self.current_worker = AIEngineWorker(self.client, self.current_model, messages, tools)
+        工具循环约定：``on_tool(name, args)`` 返回字典视为「结构化工具结果」，
+        会被写回上下文并让模型基于结果继续作答；返回 ``None`` 视为旧的
+        “执行即忘”模式（不回填、不续跑），保持历史调用方行为不变。
+
+        Args:
+            user_prompt: 用户输入。
+            system_prompt: 本次请求的 system 提示词。
+            tools: OpenAI Function Calling 的工具 schema 列表。
+            canvas_state: 画板状态 JSON 快照（可选）。
+            on_state_change: 状态变更回调 ``(AIState)``。
+            on_chunk: 文本流式回调 ``(str)``。
+            on_tool: 工具调用回调 ``(name, args) -> Optional[dict]``。
+            on_usage: Token 统计回调 ``(prompt_tokens, completion_tokens)``。
+            on_finish: 整个请求（含全部工具回合）结束的回调 ``()``。
+            on_error: 出错回调 ``(str)``。
+            on_round_end: 每个带工具调用的回合结束时触发 ``()``，供 UI 切分消息。
+        """
+        if not self.client:
+            if on_error:
+                on_error("未配置 API Key")
+            return
+
+        messages = self._build_request_messages(user_prompt, system_prompt, canvas_state, record_user_message=True)
+
+        self._deactivate_request()
+        self._supersede_running_worker()
+
+        request = {
+            "active": True,
+            "round": 0,
+            "tool_results": [],
+            "finish_suppressed": False,
+            "system_prompt": system_prompt,
+            "canvas_state": canvas_state,
+        }
+        self._active_request = request
+        self._start_round(
+            request,
+            messages,
+            tools,
+            on_state_change,
+            on_chunk,
+            on_tool,
+            on_usage,
+            on_finish,
+            on_error,
+            on_round_end,
+        )
+
+    # ------------------------------------------------------------------
+    # Function Calling 循环
+    # ------------------------------------------------------------------
+    def _start_round(
+        self,
+        request: dict,
+        messages: list,
+        tools: Optional[list],
+        on_state_change,
+        on_chunk,
+        on_tool,
+        on_usage,
+        on_finish,
+        on_error,
+        on_round_end,
+    ) -> None:
+        """启动一个工作线程；它结束后由 ``_finish_round`` 决定是否续跑。"""
+        worker = AIEngineWorker(self.client, self.current_model, messages, tools)
+        self.current_worker = worker
+
+        def handle_state(state):
+            if not request["active"]:
+                return
+            if state == AIState.FINISHED and request["tool_results"]:
+                # 本轮以工具调用收尾：真正的结束要等工具结果回填后再判定
+                request["finish_suppressed"] = True
+                return
+            if on_state_change:
+                on_state_change(state)
+
+        def handle_tool(name, args, call_id):
+            if not request["active"]:
+                return
+            result = None
+            if on_tool:
+                try:
+                    result = on_tool(name, args)
+                except Exception as exc:  # noqa: BLE001 - 工具异常要作为结果回给模型
+                    logger.error("工具 %s 执行异常: %s", name, exc, exc_info=True)
+                    result = {"ok": False, "error": f"工具执行异常：{type(exc).__name__}"}
+            request["tool_results"].append({"id": call_id, "name": name, "args": args, "result": result})
+
+        def handle_finish(full_text):
+            if not request["active"]:
+                return
+            self._finish_round(
+                request,
+                full_text,
+                tools,
+                on_state_change,
+                on_chunk,
+                on_tool,
+                on_usage,
+                on_finish,
+                on_error,
+                on_round_end,
+            )
+
+        def handle_error(message):
+            if not request["active"]:
+                return
+            self._deactivate_request()
+            if on_error:
+                on_error(message)
 
         if on_state_change:
-            self.current_worker.state_changed.connect(on_state_change)
+            worker.state_changed.connect(handle_state)
         if on_chunk:
-            self.current_worker.chunk_received.connect(on_chunk)
+            worker.chunk_received.connect(on_chunk)
         if on_tool:
-            self.current_worker.tool_call_received.connect(on_tool)
+            worker.tool_call_received.connect(handle_tool)
         if on_usage:
-            self.current_worker.usage_reported.connect(on_usage)
-        if on_error:
-            self.current_worker.error_occurred.connect(on_error)
+            worker.usage_reported.connect(on_usage)
+        worker.error_occurred.connect(handle_error)
+        worker.finished_text.connect(handle_finish)
+        worker.start()
 
-        def internal_finish(full_text):
-            if full_text:
-                self.memory.add_message("assistant", full_text)
-            if on_finish:
-                on_finish()
+    def _finish_round(
+        self,
+        request: dict,
+        full_text: str,
+        tools: Optional[list],
+        on_state_change,
+        on_chunk,
+        on_tool,
+        on_usage,
+        on_finish,
+        on_error,
+        on_round_end,
+    ) -> None:
+        """一轮结束：无工具调用则收尾；否则回填结果并续跑下一轮。"""
+        tool_results = request["tool_results"]
+        if not tool_results:
+            self._finalize_request(request, full_text, on_state_change, on_finish)
+            return
 
-        self.current_worker.finished_text.connect(internal_finish)
-        self.current_worker.start()
+        structured = [item for item in tool_results if item["result"] is not None]
+        if not structured:
+            # 调用方仍按“执行即忘”模式处理工具：保持历史行为，不回填、不续跑
+            self._finalize_request(request, full_text, on_state_change, on_finish)
+            return
+
+        tool_call_records = []
+        for item in tool_results:
+            tool_call_records.append(make_tool_call_record(item["id"], item["name"], item["args"]))
+        self.memory.add_assistant_tool_calls(tool_call_records, content=full_text)
+        for item in tool_results:
+            result = item["result"] if item["result"] is not None else {"ok": True, "summary": "工具已执行"}
+            self.memory.add_tool_message(
+                item["id"],
+                item["name"],
+                json.dumps(result, ensure_ascii=False, default=str),
+            )
+
+        request["tool_results"] = []
+        request["round"] += 1
+        request["finish_suppressed"] = False
+        if on_round_end:
+            on_round_end()
+
+        if request["round"] >= AI_MAX_TOOL_ROUNDS:
+            logger.warning("工具调用已达轮数上限 %s，停止续跑", AI_MAX_TOOL_ROUNDS)
+            self.tool_round_limit_reached.emit(request["round"])
+            if on_state_change:
+                on_state_change(AIState.FINISHED)
+            self._finalize_request(request, "", on_state_change, on_finish, emit_state=False)
+            return
+        messages = self._build_request_messages("", request["system_prompt"], request["canvas_state"], False)
+        self._start_round(
+            request,
+            messages,
+            tools,
+            on_state_change,
+            on_chunk,
+            on_tool,
+            on_usage,
+            on_finish,
+            on_error,
+            on_round_end,
+        )
+
+    def _finalize_request(
+        self, request: dict, full_text: str, on_state_change, on_finish, emit_state: bool = True
+    ) -> None:
+        """请求真正结束：记录最终回答并通知调用方（只执行一次）。"""
+        if not request["active"]:
+            return
+        request["active"] = False
+        if self._active_request is request:
+            self._active_request = None
+        if full_text:
+            self.memory.add_message("assistant", full_text)
+        if emit_state and request["finish_suppressed"] and on_state_change:
+            on_state_change(AIState.FINISHED)
+        if on_finish:
+            on_finish()
 
     def load_onnx_model(self, model_path, model_name):
         if not ONNX_AVAILABLE:
