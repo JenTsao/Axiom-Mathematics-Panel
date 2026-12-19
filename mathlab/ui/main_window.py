@@ -117,7 +117,9 @@ class MainWindow(
         self._init_ui_shell()
 
         self.current_project = None
-
+        # 当前课堂（工程文件 lesson 段，见 data/project_schema.py::normalize_lesson）；
+        # 由课堂生成器写入，随工程文件一起保存与恢复
+        self.current_lesson = {}
         self.active_workers = set()
         self.fit_worker = None
         self.cluster_worker = None

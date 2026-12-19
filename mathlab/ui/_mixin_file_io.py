@@ -33,6 +33,10 @@ class FileIOMixin:
         self._objects_data.clear()
         if hasattr(self, "geometry_engine"):
             self.geometry_engine.clear()
+        # 课堂段随工作区一起清空（新建项目 / 清空画布共用）
+        self.current_lesson = {}
+        if hasattr(self, "project_manager"):
+            self.project_manager.lesson = {}
 
     def on_open_project(self) -> None:
         file_path, _ = QFileDialog.getOpenFileName(
@@ -64,6 +68,8 @@ class FileIOMixin:
                     self._add_object(obj_data)
 
             self.current_project = file_path
+            # 恢复课堂段（没有课堂的旧文件得到空字典）
+            self.current_lesson = data.get("lesson") or {}
             self.statusBar().showMessage(t("status_bar.opened", file_path), 4000)
             if hasattr(self, "show_toast"):
                 self.show_toast(t("toast.project_opened"), level="success")
@@ -101,9 +107,10 @@ class FileIOMixin:
                 data = build_project(
                     objects=raw.get("objects", {}),
                     settings={"name_counter": raw.get("name_counter", {})},
+                    lesson=self.current_lesson,
                 )
             else:
-                data = build_project(objects=self._objects_data)
+                data = build_project(objects=self._objects_data, lesson=self.current_lesson)
             write_project_file(file_path, data)
             self.current_project = file_path
             self.statusBar().showMessage(t("status_bar.saved", file_path), 4000)

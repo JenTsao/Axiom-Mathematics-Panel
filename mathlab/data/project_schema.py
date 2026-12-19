@@ -21,7 +21,26 @@ canonical 字段
 --------------
 ``version`` / ``name`` / ``category`` / ``created`` / ``modified``（顶层元数据）、
 ``objects``（几何对象字典）、``console_history``（控制台历史）、
-``settings``（任意用户设置，其中 ``name_counter`` 为几何引擎命名计数器）。
+``settings``（任意用户设置，其中 ``name_counter`` 为几何引擎命名计数器）、
+``lesson``（可选的课堂段，见 ``normalize_lesson()``；没有课堂时为空字典）。
+
+课堂段（``lesson``）
+--------------------
+``lesson`` 由两阶段课堂生成器写入，结构为::
+
+    {
+      "id": "string", "title": "导数的几何意义", "language": "zh-CN",
+      "goals": ["..."], "studentProfileRef": "default",
+      "sourceRefs": [{"materialId": "...", "chunkId": "...", "title": "..."}],
+      "skills": ["curriculum-planner"],
+      "scenes": [
+        {"id": "scene_1", "type": "explain", "title": "...", "objective": "...",
+         "estimatedSeconds": 180, "content": {...}, "actions": [{"type": "speech", ...}]}
+      ]
+    }
+
+场景类型见 ``LESSON_SCENE_TYPES``。归一化会丢弃类型未知的场景，因此坏场景
+不会导致整个工程文件无法打开。
 """
 
 from __future__ import annotations
@@ -30,13 +49,18 @@ import copy
 import json
 import os
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 PROJECT_SCHEMA_VERSION = "2.0"
+LESSON_SCHEMA_VERSION = "1.0"
+
+# 课堂段支持的场景类型
+LESSON_SCENE_TYPES = ("explain", "canvas", "notebook", "quiz", "interactive", "pbl", "summary")
 
 # 旧 UI 格式把几何引擎命名计数器放在顶层，新格式收进 settings
 _ENGINE_COUNTER_KEY = "name_counter"
 _DEFAULT_CATEGORY = "untitled"
+_DEFAULT_LESSON_LANGUAGE = "zh-CN"
 
 
 def _now() -> str:
@@ -54,6 +78,67 @@ def _as_list(value: Any) -> list:
     return copy.deepcopy(value) if isinstance(value, list) else []
 
 
+def _as_str_list(value: Any) -> List[str]:
+    """把列表里的字符串项保留下来，其余项丢弃。"""
+    return [item for item in _as_list(value) if isinstance(item, str)]
+
+
+def normalize_scene(scene: Any, index: int) -> Optional[Dict[str, Any]]:
+    """归一化单个课堂场景。
+
+    Args:
+        scene: 原始场景数据。
+        index: 场景在列表中的序号（从 0 开始），用于生成缺省 ``id``。
+
+    Returns:
+        归一化后的场景字典；场景类型未知或不是字典时返回 ``None``。
+    """
+    if not isinstance(scene, dict) or scene.get("type") not in LESSON_SCENE_TYPES:
+        return None
+
+    normalized = copy.deepcopy(scene)
+    scene_id = normalized.get("id")
+    normalized["id"] = scene_id if isinstance(scene_id, str) and scene_id else f"scene_{index + 1}"
+    normalized["title"] = str(normalized.get("title") or "")
+    normalized["objective"] = str(normalized.get("objective") or "")
+    seconds = normalized.get("estimatedSeconds")
+    normalized["estimatedSeconds"] = seconds if isinstance(seconds, int) and not isinstance(seconds, bool) else 0
+    normalized["content"] = _as_dict(normalized.get("content"))
+    normalized["actions"] = [action for action in _as_list(normalized.get("actions")) if isinstance(action, dict)]
+    return normalized
+
+
+def normalize_lesson(lesson: Any) -> Dict[str, Any]:
+    """归一化课堂段；非法输入回落为空字典，函数幂等。
+
+    Args:
+        lesson: 原始课堂数据（通常来自 LLM 生成结果或工程文件）。
+
+    Returns:
+        归一化后的课堂字典；``scenes`` 中类型未知的场景已被丢弃。
+        输入为空（或不是字典）时返回空字典，表示“没有课堂”，保证幂等。
+    """
+    if not isinstance(lesson, dict) or not lesson:
+        return {}
+
+    raw = copy.deepcopy(lesson)
+    scenes = [
+        normalized for normalized in (normalize_scene(s, i) for i, s in enumerate(raw.get("scenes", []))) if normalized
+    ]
+    lesson_id = raw.get("id")
+    profile_ref = raw.get("studentProfileRef")
+    return {
+        "id": lesson_id if isinstance(lesson_id, str) else "",
+        "title": str(raw.get("title") or ""),
+        "language": str(raw.get("language") or _DEFAULT_LESSON_LANGUAGE),
+        "goals": _as_str_list(raw.get("goals")),
+        "studentProfileRef": profile_ref if isinstance(profile_ref, str) and profile_ref else "default",
+        "sourceRefs": [ref for ref in _as_list(raw.get("sourceRefs")) if isinstance(ref, dict)],
+        "skills": _as_str_list(raw.get("skills")),
+        "scenes": scenes,
+    }
+
+
 def build_project(
     objects: Optional[Dict[str, Any]] = None,
     console_history: Optional[list] = None,
@@ -63,6 +148,7 @@ def build_project(
     category: str = _DEFAULT_CATEGORY,
     created: Optional[str] = None,
     modified: Optional[str] = None,
+    lesson: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """构建 canonical 工程字典。
 
@@ -74,6 +160,7 @@ def build_project(
         category: 工程分类。
         created: 创建时间，缺省取当前时间。
         modified: 修改时间，缺省取当前时间。
+        lesson: 可选的课堂段（会经 ``normalize_lesson()`` 归一化）。
 
     Returns:
         符合 v2.0 schema 的字典（不写盘）。
@@ -92,6 +179,7 @@ def build_project(
         "objects": _as_dict(objects),
         "console_history": _as_list(console_history),
         "settings": st,
+        "lesson": normalize_lesson(lesson),
     }
 
 
@@ -135,6 +223,7 @@ def normalize_project(data: Dict[str, Any]) -> Dict[str, Any]:
         "objects": _as_dict(raw.get("objects")),
         "console_history": _as_list(raw.get("console_history")),
         "settings": settings,
+        "lesson": normalize_lesson(raw.get("lesson")),
     }
 
 

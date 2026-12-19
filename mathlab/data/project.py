@@ -13,6 +13,7 @@ class ProjectManager:
         self.current_project = None
         self.objects = {}
         self.console_history = []
+        self.lesson = {}
         self.settings = {
             "created": datetime.now().isoformat(),
             "modified": datetime.now().isoformat(),
@@ -23,6 +24,7 @@ class ProjectManager:
         self.current_project = None
         self.objects = {}
         self.console_history = []
+        self.lesson = {}
         self.settings = {
             "created": datetime.now().isoformat(),
             "modified": datetime.now().isoformat(),
@@ -38,6 +40,7 @@ class ProjectManager:
             self.objects = project["objects"]
             self.console_history = project["console_history"]
             self.settings = project["settings"]
+            self.lesson = project.get("lesson", {})
 
             return {"success": True}
         except Exception as e:
@@ -131,6 +134,7 @@ class ProjectManager:
             category=self.settings.get("category", "untitled"),
             created=self.settings.get("created"),
             modified=datetime.now().isoformat(),
+            lesson=self.lesson,
         )
 
     def export_to_png(self, canvas_widget, file_path):
