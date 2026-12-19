@@ -1,33 +1,50 @@
 name: Tests
 
+# 触发路径：所有会影响测试结果的源码 / 资源 / 配置 / 依赖清单。
+# PR 只跑 1 个 job 拿快速反馈；push main / 手动触发才展开完整 3×3 矩阵。
 on:
   push:
     branches: [main, develop]
     paths:
       - 'mathlab/**.py'
+      - 'mathlab/*.spec'
+      - 'mathlab.spec'
+      - 'mathlab/config/**'
+      - 'mathlab/locale/*.json'
+      - 'mathlab/plugins/**'
+      - 'mathlab/resources/**'
       - 'mathlab/ui/qss/**'
-      - 'mathlab/utils/theme_tokens.py'
-      - 'mathlab/**.spec'
+      - 'mathlab/requirements.txt'
+      - 'mathlab/setup.py'
       - 'requirements.txt'
+      - 'pyproject.toml'
+      - 'THIRD_PARTY_NOTICES'
       - 'MathLab.CSharpEngine/**'
-      - 'mathlab/resources/web_src/**'
       - '.github/workflows/test.yml'
+      - '.github/actions/**'
   pull_request:
     branches: [main, develop]
     paths:
       - 'mathlab/**.py'
+      - 'mathlab/*.spec'
+      - 'mathlab.spec'
+      - 'mathlab/config/**'
+      - 'mathlab/locale/*.json'
+      - 'mathlab/plugins/**'
+      - 'mathlab/resources/**'
       - 'mathlab/ui/qss/**'
-      - 'mathlab/utils/theme_tokens.py'
-      - 'mathlab/**.spec'
+      - 'mathlab/requirements.txt'
+      - 'mathlab/setup.py'
       - 'requirements.txt'
+      - 'pyproject.toml'
+      - 'THIRD_PARTY_NOTICES'
       - 'MathLab.CSharpEngine/**'
-      - 'mathlab/resources/web_src/**'
       - '.github/workflows/test.yml'
+      - '.github/actions/**'
   workflow_dispatch:
 
 permissions:
   contents: read
-  checks: write
 
 concurrency:
   group: tests-${{ github.ref }}
@@ -53,14 +70,14 @@ jobs:
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
@@ -68,7 +85,7 @@ jobs:
         run: dotnet build MathLab.CSharpEngine/MathLab.CSharpEngine.csproj -c Release
 
       - name: Setup Node.js
-        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
@@ -77,15 +94,15 @@ jobs:
       - name: Build & Check Webpack Frontend
         run: |
           cd mathlab/resources/web_src
-          npm ci
+          npm ci --no-audit --no-fund
           npx tsc --noEmit
-          npm audit --audit-level=high
           # build:all 才会同时产出 monaco.bundle.js 与 omni_bar.bundle.js；
           # resources/dist 被 .gitignore 排除，只跑 build 会让 OmniBar 在 CI 产物里空白
           npm run build:all
+          # npm audit 统一由 dependency-audit.yml 执行，避免在 3×3 矩阵里重复 9 次
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: 'pip'
@@ -93,27 +110,26 @@ jobs:
 
       - name: Install Linux GUI dependencies (xvfb)
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xinerama0 libxcb-xfixes0 x11-utils libegl1 libgl1 libglib2.0-0
+        uses: ./.github/actions/linux-gui-deps
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pytest-qt pytest-cov
 
       # 原来 unit / root / integration / e2e 分 4 次启动 pytest，每次都重做一遍
       # 测试收集与 coverage 插桩。合并成 2 次：
       #   ① mathlab/tests/ 全量（排除 e2e），-m "not slow"，含顶层的分层架构断言；
       #   ② e2e 单独跑（沿用原语义，不加 -m），用 --cov-append 合并覆盖率。
+      # --cov-report=xml:test-results/coverage.xml 必须带路径：pytest-cov 的
+      # 同名报告类型以后出现的为准，只写 --cov-report=xml 会落到仓库根目录。
       - name: Run unit + root + integration tests (Windows / macOS)
         if: runner.os != 'Linux'
         run: >-
           pytest mathlab/tests/ --ignore=mathlab/tests/e2e
           -v --tb=long -m "not slow"
           --junitxml=test-results/main-results.xml
-          --cov=mathlab --cov-report=xml --cov-report=term-missing --cov-branch
+          --cov=mathlab --cov-report=term-missing --cov-report=xml:test-results/coverage.xml --cov-branch
 
       - name: Run unit + root + integration tests (Linux)
         if: runner.os == 'Linux'
@@ -121,21 +137,21 @@ jobs:
           xvfb-run --auto-servernum pytest mathlab/tests/ --ignore=mathlab/tests/e2e
           -v --tb=long -m "not slow"
           --junitxml=test-results/main-results.xml
-          --cov=mathlab --cov-report=xml --cov-report=term-missing --cov-branch
+          --cov=mathlab --cov-report=term-missing --cov-report=xml:test-results/coverage.xml --cov-branch
 
       - name: Run e2e tests (Windows / macOS)
         if: runner.os != 'Linux'
         run: >-
           pytest mathlab/tests/e2e/ -v --tb=long
           --junitxml=test-results/e2e-results.xml
-          --cov=mathlab --cov-append --cov-report=xml --cov-report=term-missing
+          --cov=mathlab --cov-append --cov-report=term-missing --cov-report=xml:test-results/coverage.xml
 
       - name: Run e2e tests (Linux)
         if: runner.os == 'Linux'
         run: >-
           xvfb-run --auto-servernum pytest mathlab/tests/e2e/ -v --tb=long
           --junitxml=test-results/e2e-results.xml
-          --cov=mathlab --cov-append --cov-report=xml --cov-report=term-missing
+          --cov=mathlab --cov-append --cov-report=term-missing --cov-report=xml:test-results/coverage.xml
 
       # 覆盖率棘轮门槛（只许升不许降）：合并 unit + integration + e2e 后的总覆盖率下限
       - name: Enforce coverage threshold (ratchet)
@@ -143,7 +159,7 @@ jobs:
 
       - name: Upload test results on failure
         if: failure()
-        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results-${{ matrix.os }}-${{ matrix.python-version }}
           path: |
@@ -152,7 +168,7 @@ jobs:
 
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-${{ matrix.os }}-${{ matrix.python-version }}
           path: |

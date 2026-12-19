@@ -35,7 +35,6 @@ on:
 
 permissions:
   contents: read
-  checks: write
 
 concurrency:
   group: repo-guardrails-${{ github.ref }}
@@ -51,35 +50,34 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Python
-        uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Run guardrails
-        id: guardrails
         run: |
-          # 不能用 set -e：管道失败时 bash 会立即退出，PIPESTATUS 那行永远不执行。
-          # 这里显式取管道首段的返回码并作为步骤退出码传播。
-          set -uo pipefail
-          python mathlab/scripts/check_repo_guardrails.py --report | tee /tmp/guardrails.txt
-          rc=${PIPESTATUS[0]}
-          echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
-          exit "$rc"
+          # pipefail 让脚本的非零退出码穿过 tee 传播为步骤失败；报告同步写入文件供汇总使用
+          set -o pipefail
+          python mathlab/scripts/check_repo_guardrails.py --report | tee "$RUNNER_TEMP/guardrails.txt"
 
       - name: Publish summary
         if: always()
         run: |
           {
-            echo "## 仓库结构守卫"
-            echo ""
-            cat /tmp/guardrails.txt 2>/dev/null || echo "（无报告输出）"
+            if [ -f "$RUNNER_TEMP/guardrails.txt" ]; then
+              cat "$RUNNER_TEMP/guardrails.txt"
+            else
+              echo "## 仓库结构守卫报告"
+              echo ""
+              echo "（无报告输出）"
+            fi
             echo ""
             echo "---"
             echo "阈值与检查项的唯一真源：\`mathlab/scripts/check_repo_guardrails.py\`"

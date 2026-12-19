@@ -1,26 +1,43 @@
 name: Code Quality
 
 # ── 触发条件 ──────────────────────────────────────────────────────────────
+# 路径覆盖所有静态检查会读取的文件：源码、locale、依赖清单与质量工具配置。
 on:
   push:
     branches: [main, develop]
     paths:
       - 'mathlab/**.py'
+      - 'mathlab/locale/*.json'
       - 'requirements.txt'
+      - 'mathlab/requirements.txt'
+      - 'mathlab/setup.py'
+      - '.flake8'
+      - '.pylintrc'
+      - '.bandit'
+      - 'mypy.ini'
+      - 'pyproject.toml'
       - '.github/workflows/**'
+      - '.github/actions/**'
   pull_request:
     branches: [main, develop]
     paths:
       - 'mathlab/**.py'
+      - 'mathlab/locale/*.json'
       - 'requirements.txt'
+      - 'mathlab/requirements.txt'
+      - 'mathlab/setup.py'
+      - '.flake8'
+      - '.pylintrc'
+      - '.bandit'
+      - 'mypy.ini'
+      - 'pyproject.toml'
       - '.github/workflows/**'
+      - '.github/actions/**'
   workflow_dispatch:
 
 # ── 权限配置（最小权限原则）──────────────────────────────────────────────
 permissions:
   contents: read
-  checks: write
-  pull-requests: write
 
 # ── 并发控制 ──────────────────────────────────────────────────────────────
 concurrency:
@@ -30,6 +47,9 @@ concurrency:
 env:
   PYTHON_VERSION: '3.11'
 
+# 依赖漏洞扫描（safety / pip-audit / npm audit）统一收口在 dependency-audit.yml，
+# 本工作流只负责静态分析与类型检查。
+#
 # 原先 flake8 / bandit / black+isort / ui-style-guard / import-check 是 5 个
 # 互不依赖的 job，各自都只做静态扫描、都不需要 requirements.txt，却各自要
 # 启动一次 runner + setup-python。合并成 static-lint 后 PR 少 4 个 job。
@@ -43,19 +63,19 @@ jobs:
     timeout-minutes: 12
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Python
-        uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install linters
-        run: pip install flake8 flake8-pyproject bandit black isort
+        run: pip install flake8 bandit black isort
 
       # 下列步骤一律跑完再汇总失败，避免「修一个红一个、再推一次」的往返。
       - name: Run Flake8
@@ -120,50 +140,11 @@ jobs:
         if: always()
         run: |
           echo "🔍 正在验证所有内部导入的完整性..."
-          python -c "
-          import ast
-          import os
-          import sys
-          from pathlib import Path
-
-          errors = []
-          mathlab_dir = Path('mathlab')
-
-          for py_file in mathlab_dir.rglob('*.py'):
-              if 'resources' in py_file.parts:
-                  continue
-              try:
-                  with open(py_file, 'r', encoding='utf-8') as f:
-                      tree = ast.parse(f.read(), filename=str(py_file))
-
-                  for node in ast.walk(tree):
-                      if isinstance(node, ast.ImportFrom):
-                          module = node.module or ''
-                          if module.startswith('mathlab'):
-                              for alias in node.names:
-                                  name = alias.name
-                                  if name.startswith('_') or name in ('*',):
-                                      continue
-                                  module_path = module.replace('.', '/') + '.py'
-                                  if not os.path.exists(module_path):
-                                      pkg_path = module.replace('.', '/') + '/__init__.py'
-                                      if not os.path.exists(pkg_path):
-                                          errors.append(f'{py_file}:{node.lineno}: 模块 {module} 不存在')
-              except SyntaxError as e:
-                  errors.append(f'{py_file}: 语法错误 - {e}')
-
-          if errors:
-              print('❌ 发现导入问题:')
-              for err in errors:
-                  print(f'  - {err}')
-              sys.exit(1)
-          else:
-              print('✅ 所有内部导入检查通过')
-          "
+          python mathlab/scripts/check_imports.py
 
       - name: Upload Bandit report
         if: always()
-        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bandit-report
           path: bandit-report.json
@@ -179,14 +160,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Python
-        uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: 'pip'
@@ -196,14 +177,6 @@ jobs:
         run: |
           pip install pylint
           pip install -r requirements.txt
-
-      - name: Check and prepare pylint config
-        run: |
-          if [ ! -f .pylintrc ]; then
-            echo "⚠️ .pylintrc not found, creating default config..."
-            printf '[MASTER]\ninit-hook=\ndisable=\n    C0114,\n    C0115,\n    C0116,\n    R0801,\n\n[MESSAGES CONTROL]\ndisable=\n    W0703,\n    R0903,\n    R0913,\n    R0914,\n    R0915,\n    W0611,\n    W0212,\n\n[REPORTS]\nreports=no\n\n[TYPECHECK]\nignored-modules=PyQt6,\n                 PyQt6.QtWidgets,\n                 PyQt6.QtGui,\n                 PyQt6.QtCore,\n                 PyQt6.QtCharts,\n                 PyQt6.QtSvg,\n                 numpy,\n                 scipy,\n                 matplotlib,\n\n[FORMAT]\nmax-line-length=120\n' > .pylintrc
-          fi
-          ls -la .pylintrc
 
       - name: Run Pylint
         run: |
@@ -216,11 +189,12 @@ jobs:
 
       - name: Upload Pylint report
         if: always()
-        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pylint-report
           path: pylint-report.txt
           retention-days: 14
+          if-no-files-found: ignore
 
   # ────────────────────────────────────────────────────────────────────────
   # Job 3: 类型检查 (MyPy)
@@ -231,14 +205,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Python
-        uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: 'pip'
@@ -255,50 +229,7 @@ jobs:
           mypy mathlab/ --config-file mypy.ini
 
   # ────────────────────────────────────────────────────────────────────────
-  # Job 4: 依赖安全 (Safety) —— 仅 push / 手动触发
-  # PR 依赖没变时由 dependency-audit.yml 的 pip-audit 覆盖，不必每个 PR 重扫。
-  # ────────────────────────────────────────────────────────────────────────
-  safety:
-    name: Safety Dependency Check
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
-        with:
-          egress-policy: audit
-
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-
-      - name: Setup Python
-        uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: 'pip'
-
-      - name: Install Safety
-        run: pip install safety
-
-      - name: Run Safety check
-        run: |
-          echo "🔍 正在检查依赖安全漏洞 (Safety)..."
-          safety check \
-            --file=requirements.txt \
-            --output=json \
-            --save-json=safety-report.json
-
-      - name: Upload Safety report
-        if: always()
-        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
-        with:
-          name: safety-report
-          path: safety-report.json
-          retention-days: 14
-          if-no-files-found: ignore
-
-  # ────────────────────────────────────────────────────────────────────────
-  # Job 5: GitHub Actions 工作流自检 (actionlint)
+  # Job 4: GitHub Actions 工作流自检 (actionlint)
   # ────────────────────────────────────────────────────────────────────────
   actionlint:
     name: Workflow Lint (actionlint)
@@ -306,27 +237,27 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install & Run actionlint
         run: |
-          ACTIONLINT_VERSION="1.7.7"
+          ACTIONLINT_VERSION="1.7.12"
           curl -sSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
             | tar -xz -C /usr/local/bin actionlint
           actionlint
 
   # ────────────────────────────────────────────────────────────────────────
-  # Job 6: 汇总报告
+  # Job 5: 汇总报告（任一检查失败时本 job 必须失败，避免「绿汇总掩盖红检查」）
   # ────────────────────────────────────────────────────────────────────────
   summary:
     name: Quality Summary
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [static-lint, pylint, mypy, safety, actionlint]
+    needs: [static-lint, pylint, mypy, actionlint]
     if: always()
     steps:
       - name: Generate summary
@@ -334,7 +265,6 @@ jobs:
           STATIC_LINT_RESULT: ${{ needs.static-lint.result }}
           PYLINT_RESULT: ${{ needs.pylint.result }}
           MYPY_RESULT: ${{ needs.mypy.result }}
-          SAFETY_RESULT: ${{ needs.safety.result }}
           ACTIONLINT_RESULT: ${{ needs.actionlint.result }}
         run: |
           {
@@ -345,8 +275,18 @@ jobs:
             echo "| 静态检查（Flake8 / Bandit / Black / Isort / UI+i18n / 导入完整性） | ${STATIC_LINT_RESULT} |"
             echo "| Pylint 代码分析 | ${PYLINT_RESULT} |"
             echo "| MyPy 类型检查 | ${MYPY_RESULT} |"
-            echo "| Safety 依赖检查（仅 push） | ${SAFETY_RESULT} |"
             echo "| Workflow Lint (actionlint) | ${ACTIONLINT_RESULT} |"
             echo ""
             echo "状态说明: ✅ success = 通过, ❌ failure = 失败, ⏭️ skipped = 跳过"
           } >> "$GITHUB_STEP_SUMMARY"
+
+          failed=0
+          for result in "$STATIC_LINT_RESULT" "$PYLINT_RESULT" "$MYPY_RESULT" "$ACTIONLINT_RESULT"; do
+            if [ "$result" != "success" ]; then
+              failed=1
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "存在未通过的检查项，Quality Summary 按失败退出。"
+            exit 1
+          fi

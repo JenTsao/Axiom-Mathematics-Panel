@@ -697,8 +697,9 @@ Axiom-Mathematics-Panel/
 │   ├── locale/                       # 国际化（zh.json / en.json，双语叶键对称）
 │   ├── resources/                    # 前端资源（WebView JS/TS、图标、HTML、Monaco、KaTeX）
 │   ├── docs/                         # 项目文档（含 UI_SYSTEM_DESIGN.md / UI_REFACTOR_BASELINE.md / api.md 等 13 篇）
-│   └── scripts/                      # 4 个守卫脚本（check_ui_style / check_i18n / check_repo_guardrails / check_build_spec）+ update_i18n.py
-├── .github/workflows/                # CI：test / code-quality / build-smoke / dependency-audit / repo-guardrails / secret-scan / release（7 条）
+│   └── scripts/                      # 6 个守卫脚本（check_ui_style / check_i18n / check_imports / check_repo_guardrails / check_build_spec / check_startup_perf）+ update_i18n.py
+├── .github/workflows/                # CI：test / code-quality / build-smoke / dependency-audit / repo-guardrails / secret-scan / perf / release（8 条）
+├── .github/actions/linux-gui-deps/   # 公共 composite action：Linux Qt/xvfb 系统依赖（test / build-smoke / perf 共用）
 ├── .vscode/                          # 编辑器配置
 ├── .flake8 / .pylintrc / .bandit / mypy.ini      # 质量工具配置
 ├── pyproject.toml                    # pytest、覆盖率、Black 与 isort 配置
@@ -780,7 +781,7 @@ pip install mathlab[full]
 | :---------------------------------- | :--------------------------------------------- |
 | pytest / pytest-qt / pytest-cov     | 单元与 UI 测试、覆盖率报告                                |
 | black / isort / flake8 / pylint / mypy | 格式化、导入排序、风格、静态分析、类型检查                       |
-| bandit / safety / pip-audit         | 安全扫描与依赖漏洞检查（`bandit -ll`、`safety`、每周 `pip-audit`） |
+| bandit / safety / pip-audit         | 安全扫描与依赖漏洞检查（`bandit -ll`；`pip-audit` / `safety` / `npm audit` 统一在 `dependency-audit.yml`，依赖变更 + 每周定时触发） |
 | gitleaks / actionlint               | 密钥扫描与 GitHub Actions 工作流检查                     |
 | PyInstaller                         | 应用打包（`mathlab.spec` 或 `mathlab/build_spec.spec`，ONEDIR） |
 | pre-commit                          | Git hooks（可选，`.pre-commit-config.yaml`）              |
@@ -956,17 +957,20 @@ python -m nuitka --standalone --enable-plugin=pyside6 mathlab/main.py
 
 ### CI/CD 工作流
 
-项目使用 GitHub Actions 进行自动化，共 7 条工作流（`.github/workflows/`）：
+项目使用 GitHub Actions 进行自动化，共 8 条工作流（`.github/workflows/`）：
 
 | 工作流 | 触发 | 执行内容 |
 | :--- | :--- | :--- |
-| **test.yml** | push / PR（`main`、`develop`，路径过滤）+ 手动 | 2 轮 pytest：先跑非 e2e（`--ignore=mathlab/tests/e2e -m "not slow"`），再单独跑 e2e（`--cov-append`）；覆盖率棘轮 ≥35%。PR 仅 1 个 job（Ubuntu × Python 3.11），push main / 手动展开 3 OS × Python 3.10/3.11/3.12；Linux 侧用 xvfb + GUI 依赖 |
-| **code-quality.yml** | push / PR（`mathlab/**.py`、`requirements.txt`、workflow 路径）+ 手动 | `static-lint`（Flake8 / Bandit / Black / Isort / UI 样式守卫 / i18n 守卫 / 导入完整性）、`pylint`、`mypy`、`safety`、`actionlint`、汇总 `summary` |
+| **test.yml** | push / PR（`main`、`develop`，路径过滤）+ 手动 | 2 轮 pytest：先跑非 e2e（`--ignore=mathlab/tests/e2e -m "not slow"`），再单独跑 e2e（`--cov-append`）；覆盖率 XML 固定写 `test-results/coverage.xml`，棘轮 ≥35%。PR 仅 1 个 job（Ubuntu × Python 3.11），push main / 手动展开 3 OS × Python 3.10/3.11/3.12；Linux 侧用 xvfb + GUI 依赖 |
+| **code-quality.yml** | push / PR（`mathlab/**.py`、locale、依赖清单、质量工具配置、workflow 路径）+ 手动 | `static-lint`（Flake8 / Bandit / Black / Isort / UI 样式守卫 / i18n 守卫 / `check_imports.py` 导入完整性）、`pylint`、`mypy`、`actionlint`、汇总 `summary`；任一检查未通过时汇总任务同步以失败退出 |
 | **build-smoke.yml** | push / PR（打包相关路径）+ 手动 | `spec-static`（`check_build_spec.py` 零依赖静态校验）→ `pyinstaller`（PR 仅 Ubuntu；push/手动 Linux + Windows），Linux 安装 PySide6 图形依赖后打包 ONEDIR，做产物结构检查 + 子进程隔离导入冒烟 |
-| **dependency-audit.yml** | 每周一 03:00 UTC + 依赖清单相关路径变更 + 手动 | `pip-audit` 扫描根与包内依赖清单 + 三份依赖清单一致性校验（`TestDependencyParity`） |
+| **dependency-audit.yml** | 每周一 03:00 UTC + 依赖清单 / `web_src` lockfile 变更 + 手动 | `pip-audit`（根与包内清单）、`safety`（根清单）、`npm audit --audit-level=high`（`web_src`）+ 三份依赖清单一致性校验（`TestDependencyParity`） |
 | **repo-guardrails.yml** | push / PR（`mathlab/**.py`、locale、version、LICENSE、AGENTS 等路径）+ 手动 | `check_repo_guardrails.py`：超大文件 / 复杂度棘轮、版本与许可证一致、locale 双语对称 |
-| **secret-scan.yml** | push / PR + 手动 | `gitleaks`（git 历史 + 工作目录）+ 校验 `mathlab/settings.json` 的 `ai_api_key` 为空 |
-| **release.yml** | 推送 `v*.*.*` 标签（排除 `v*-*` 预发布）/ 手动 | 3 OS 矩阵构建（PyInstaller；Windows 额外用 Inno Setup 生成安装包）→ 发布 GitHub Release → 失败通知 |
+| **secret-scan.yml** | push / PR + 手动（无路径过滤） | `gitleaks`（完整 git 历史）+ 校验 `mathlab/settings.json` 的 `ai_api_key` 为空 |
+| **perf.yml** | push / PR（源码 / QSS / locale / 依赖变动）+ 手动 | 启动性能守卫（`check_startup_perf.py`）：入口导入 / MainWindow 装配 / 首屏耗时棘轮；启动期重依赖泄漏与提前创建 `QWebEngineView` 为硬门禁 |
+| **release.yml** | 推送 `v*.*.*` 标签（排除 `v*-*` 预发布）/ 手动（必须填 `tag`） | 3 OS 矩阵构建（PyInstaller；Windows 额外用 Inno Setup 生成安装包）→ 发布 GitHub Release → 失败通知 |
+
+所有 Linux GUI 作业共用 `.github/actions/linux-gui-deps` 安装 Qt / Xvfb / OpenGL 系统依赖（含 `libxcb-cursor0`）；工作流中的 `uses:` 统一锁定到 Node 24 运行时版本的提交 SHA（行尾标注版本号）。
 
 ### 版本管理
 

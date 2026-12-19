@@ -10,7 +10,8 @@ updates:
       - "dependencies"
       - "python"
     ignore:
-      # 项目支持 Python 3.10–3.11（code-quality.yml 固定 3.11），networkx 3.7+ / numpy 2.5+ 仅支持 >=3.12
+      # 项目支持 Python 3.10–3.12（测试矩阵覆盖 3.10–3.12，质量门固定 3.11），
+      # networkx 3.7+ / numpy 2.5+ 仅支持 >=3.12，会破坏 3.10/3.11 的测试矩阵
       - dependency-name: "networkx"
         versions: [">=3.7"]
       - dependency-name: "numpy"

@@ -1,10 +1,11 @@
 name: Dependency Audit
 
-# 依赖健康：漏洞扫描 + 三份依赖清单一致性。
-# `code-quality.yml` 的 safety 用的是老牌 scanner（需维护漏洞库），
-# 这里补一个 pip-audit（PyPA 官方、基于 OSV/PyPI advisory），并把
-# 「根 requirements.txt / mathlab/requirements.txt / setup.py 三份清单必须一致」
-# 从人工约定变成定时+PR 自动检查（对应 AGENTS.md §1 与 T-16）。
+# 依赖健康唯一入口：漏洞扫描（pip-audit / safety / npm audit）+ 三份 Python
+# 依赖清单一致性。原先 safety 在 code-quality.yml 的每次 push 都跑、npm audit
+# 在 test.yml 的 3×3 矩阵里重复 9 次，现在统一收口到这里：
+#   - 触发：依赖清单 / 前端 lockfile 变更（push、PR）+ 每周一 03:00 UTC + 手动
+#   - jobs：pip-audit（根 + 打包清单）、safety（根清单）、npm audit（web_src）、
+#           manifest-parity（TestDependencyParity）
 
 on:
   push:
@@ -13,6 +14,8 @@ on:
       - 'requirements.txt'
       - 'mathlab/requirements.txt'
       - 'mathlab/setup.py'
+      - 'mathlab/resources/web_src/package.json'
+      - 'mathlab/resources/web_src/package-lock.json'
       - 'mathlab/tests/unit/test_p1_hardening.py'
       - '.github/workflows/dependency-audit.yml'
   pull_request:
@@ -21,6 +24,8 @@ on:
       - 'requirements.txt'
       - 'mathlab/requirements.txt'
       - 'mathlab/setup.py'
+      - 'mathlab/resources/web_src/package.json'
+      - 'mathlab/resources/web_src/package-lock.json'
       - 'mathlab/tests/unit/test_p1_hardening.py'
       - '.github/workflows/dependency-audit.yml'
   schedule:
@@ -30,7 +35,6 @@ on:
 
 permissions:
   contents: read
-  security-events: write
 
 concurrency:
   group: dependency-audit-${{ github.ref }}
@@ -38,6 +42,7 @@ concurrency:
 
 env:
   PYTHON_VERSION: '3.11'
+  NODE_VERSION: '24'
 
 jobs:
   pip-audit:
@@ -46,14 +51,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Python
-        uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -75,10 +80,75 @@ jobs:
             echo "## 依赖漏洞扫描"
             echo ""
             echo "- 扫描范围: \`requirements.txt\` + \`mathlab/requirements.txt\`"
-            echo "- 扫描工具: pip-audit（PyPA，基于 OSV / PyPI advisory）"
+            echo "- 扫描工具: pip-audit（PyPA，基于 OSV / PyPI advisory）+ safety + npm audit"
             echo ""
             echo "出现漏洞时请在本 job 日志中查看包名、版本与修复建议，并同步更新三份清单。"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  safety:
+    name: Safety Dependency Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install Safety
+        run: pip install safety
+
+      - name: Run Safety check
+        run: |
+          echo "🔍 正在检查依赖安全漏洞 (Safety)..."
+          safety check \
+            --file=requirements.txt \
+            --output=json \
+            --save-json=safety-report.json
+
+      - name: Upload Safety report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: safety-report
+          path: safety-report.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+  npm-audit:
+    name: npm audit (web_src)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mathlab/resources/web_src
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: mathlab/resources/web_src/package-lock.json
+
+      - name: Install and audit frontend dependencies
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm audit --audit-level=high
 
   manifest-parity:
     name: Three manifests stay in sync
@@ -86,14 +156,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Python
-        uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 

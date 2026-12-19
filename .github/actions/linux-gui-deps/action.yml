@@ -1,0 +1,28 @@
+name: Install Linux GUI dependencies
+description: >
+  Install the X11 / Xvfb / OpenGL system libraries required by PySide6 (Qt 6)
+  and QtWebEngine on Ubuntu runners. Keep this file the single source of truth:
+  missing packages previously caused the same failure to be fixed one workflow
+  at a time (for example libxcb-cursor0 required by the xcb platform plugin).
+runs:
+  using: composite
+  steps:
+    - name: Install Qt / X11 runtime libraries
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y \
+          xvfb \
+          libxkbcommon-x11-0 \
+          libxcb-cursor0 \
+          libxcb-icccm4 \
+          libxcb-image0 \
+          libxcb-keysyms1 \
+          libxcb-randr0 \
+          libxcb-render-util0 \
+          libxcb-xinerama0 \
+          libxcb-xfixes0 \
+          x11-utils \
+          libegl1 \
+          libgl1 \
+          libglib2.0-0

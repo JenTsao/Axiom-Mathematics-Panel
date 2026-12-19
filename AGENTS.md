@@ -60,7 +60,7 @@ Axiom Mathematics Panel/
 │   ├── resources/                  # HTML / 图标 / monaco / web_src（前端产物）
 │   ├── docs/         (10 篇)       # api.md、user_guide.md、function_explorer_guide.md …
 │   ├── tests/                      # unit(30) / integration(2) / e2e(1) + 顶层 2
-│   ├── scripts/                    # check_i18n.py / check_ui_style.py / check_startup_perf.py（CI 守卫）/ update_i18n.py
+│   ├── scripts/                    # check_i18n.py / check_ui_style.py / check_imports.py / check_build_spec.py / check_repo_guardrails.py / check_startup_perf.py（CI 守卫）/ update_i18n.py
 │   ├── settings.json               # 运行时配置（含 ai_api_key 字段，见 §8）
 │   ├── build_spec.spec             # PyInstaller 完整版（含 JupyterLab 资源）
 │   └── requirements.txt            # 打包用依赖清单
@@ -70,7 +70,8 @@ Axiom Mathematics Panel/
 ├── requirements.txt                # 根依赖清单（**CI 使用**）
 ├── pyproject.toml                  # 仅含 pytest + coverage 配置
 ├── .flake8 / .pylintrc / .bandit / mypy.ini
-├── .github/workflows/              # test / code-quality / release / build-smoke / dependency-audit / repo-guardrails（+废弃 _build-setup）
+├── .github/workflows/              # CI：test / code-quality / build-smoke / dependency-audit / repo-guardrails / secret-scan / perf / release（8 条）
+├── .github/actions/linux-gui-deps/ # 公共 composite action：Linux GUI / xvfb 系统依赖（test / build-smoke / perf 共用）
 └── AGENTS.md                       # 本文件
 ```
 
@@ -174,21 +175,24 @@ iscc /DAPP_VERSION=1.0.0 installer/MathLab.iss    # 产出 dist/MathLab-1.0.0-Wi
 
 | 工作流 | 触发 | 职责 |
 | :--- | :--- | :--- |
-| `test.yml` | push/PR | **PR 1 job**（Ubuntu × 3.11）；push main / 手动 3 OS × 3 Python。2 轮 pytest：`tests/` 全量排除 e2e（`-m "not slow"`）+ e2e 单跑（`--cov-append`） |
-| `code-quality.yml` | push/PR | 4 个检查 job + 1 个汇总：`static-lint`（flake8 / bandit / black / isort / UI+i18n 守卫 / 导入完整性，零项目依赖）、`pylint`、`mypy`、`safety`（仅 push） |
+| `test.yml` | push/PR | **PR 1 job**（Ubuntu × 3.11）；push main / 手动 3 OS × 3 Python。2 轮 pytest：`tests/` 全量排除 e2e（`-m "not slow"`）+ e2e 单跑（`--cov-append`）；覆盖率 XML 固定写 `test-results/coverage.xml`，棘轮下限 35% |
+| `code-quality.yml` | push/PR | 4 个检查 job + 1 个汇总：`static-lint`（flake8 / bandit / black / isort / UI+i18n 守卫 / `check_imports.py` 导入完整性，零项目依赖）、`pylint`、`mypy`、`actionlint`；汇总任务在任一检查未通过时**同步以失败退出**（不会再出现「汇总绿、检查红」） |
 | `build-smoke.yml` | push/PR（**打包相关路径**） | 两段式：`spec-static`（秒级零依赖 AST 校验）→ `pyinstaller`（PR 仅 Ubuntu；push / 手动双平台），含产物结构与隔离子进程导入冒烟 |
-| `dependency-audit.yml` | 每周一 + 改依赖清单时 | `pip-audit` 漏洞扫描 + 三份依赖清单一致性（`TestDependencyParity`） |
+| `dependency-audit.yml` | 每周一 + 依赖清单 / 前端 lockfile 变更 | 依赖健康唯一入口：`pip-audit`（根 + 打包清单）、`safety`（根清单）、`npm audit`（`web_src`，`--audit-level=high`）+ 三份依赖清单一致性（`TestDependencyParity`） |
 | `repo-guardrails.yml` | push/PR | 超大文件/复杂度**棘轮**、版本与许可证一致、locale 双语对称（`scripts/check_repo_guardrails.py`） |
+| `secret-scan.yml` | push/PR（无路径过滤） | 每次 push/PR 全量扫描：`gitleaks` 完整 git 历史 + 校验 `mathlab/settings.json` 的 `ai_api_key` 为空 |
 | `perf.yml` | push/PR | 启动性能守卫：入口导入 / MainWindow 装配 / 首屏耗时**棘轮**，启动期禁止泄漏重依赖或提前创建 `QWebEngineView`（`scripts/check_startup_perf.py`） |
-| `release.yml` | tag / 手动 | PyInstaller 打包 + Inno Setup + 发布 |
+| `release.yml` | tag / 手动（手动必须填 `tag`） | PyInstaller 打包 + Inno Setup + 发布；`workflow_dispatch` 必须显式传入要发布/重建的标签，避免误用分支名发版 |
 
 **CI 耗时约定（PR 快速反馈）**：PR 只保留「能反映本次改动」的最小集合，完整矩阵与双平台打包留给 `main` 的 push / 手动触发；
 `build-smoke.yml` 的 `paths` **刻意不含** `mathlab/**.py`，普通业务代码改动不触发全量打包；轻量静态检查合并到单 job，避免重复启动 runner。
+各工作流共用 `.github/actions/linux-gui-deps` 安装 Linux Qt/xvfb 系统依赖（含 `libxcb-cursor0`），**不要再在各 workflow 里复制 apt 安装命令**；
+所有 `uses:` 统一锁定到 Node 24 运行时的版本（SHA + 行尾版本注释），依赖漏洞扫描只放在 `dependency-audit.yml`。
 
 **禁止在 CI 中 `import mathlab.main`**：`main.py` 模块级就会初始化日志、清理临时文件、安装全局 excepthook，并拉起 PySide6 / QtWebEngine / MainWindow 整条 GUI 栈；headless runner 上曾以 `exit code 127` 中止（日志停在 `main.py:134`）。
 打包配置的静态校验与导入冒烟统一走 `mathlab/scripts/check_build_spec.py`（`--import-smoke` 时每个纯逻辑模块放进独立子进程，绝不触碰入口模块）。
 
-> `_build-setup.yml` 为**废弃**：它的设计假设「环境准备 job 可被后续 job 复用」，但 GitHub Actions 的 job 之间不共享 runner 环境，无法被有效调用（`on.workflow_call.outputs` 也未声明）。新工作流一律自含完整步骤；如需真正复用请改成 composite action。
+> 跨工作流复用的**步骤**（而非 job）统一放在 `.github/actions/`：目前为 `linux-gui-deps`。GitHub Actions 的 job 之间不共享 runner 环境，环境准备必须做成 composite action 或各自重复；新增 Linux 系统库请只改该 composite action。
 
 ---## 4. 架构约定（CRITICAL）
 
@@ -465,7 +469,7 @@ QTimer.singleShot(0, self._deferred_init)   # AI 集成 / ECharts 绑定 / REPL 
    `sandbox_security.is_code_safe` 拦，子进程 `sandbox_script.py` 内再留一份同规则副本
    （子进程不保证能 `import mathlab`，所以规则是刻意重复的）。
    改任一侧都要同步另一侧，只放宽一边等于没拦。
-7. 依赖漏洞检查：`safety check --file=requirements.txt`（CI Job）。
+7. 依赖漏洞检查：统一在 `dependency-audit.yml`（`pip-audit` 扫描根与打包清单、`safety` 扫描根清单、`npm audit` 扫描 `web_src`、`TestDependencyParity` 校验三份清单一致），由依赖清单/前端 lockfile 变更、每周一 03:00 UTC 定时与手动触发。
 
 ---
 
