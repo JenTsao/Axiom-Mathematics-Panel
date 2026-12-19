@@ -60,7 +60,7 @@ Axiom Mathematics Panel/
 │   ├── resources/                  # HTML / 图标 / monaco / web_src（前端产物）
 │   ├── docs/         (10 篇)       # api.md、user_guide.md、function_explorer_guide.md …
 │   ├── tests/                      # unit(30) / integration(2) / e2e(1) + 顶层 2
-│   ├── scripts/                    # check_i18n.py / check_ui_style.py（CI 守卫）/ update_i18n.py
+│   ├── scripts/                    # check_i18n.py / check_ui_style.py / check_startup_perf.py（CI 守卫）/ update_i18n.py
 │   ├── settings.json               # 运行时配置（含 ai_api_key 字段，见 §8）
 │   ├── build_spec.spec             # PyInstaller 完整版（含 JupyterLab 资源）
 │   └── requirements.txt            # 打包用依赖清单
@@ -179,6 +179,7 @@ iscc /DAPP_VERSION=1.0.0 installer/MathLab.iss    # 产出 dist/MathLab-1.0.0-Wi
 | `build-smoke.yml` | push/PR（**打包相关路径**） | 两段式：`spec-static`（秒级零依赖 AST 校验）→ `pyinstaller`（PR 仅 Ubuntu；push / 手动双平台），含产物结构与隔离子进程导入冒烟 |
 | `dependency-audit.yml` | 每周一 + 改依赖清单时 | `pip-audit` 漏洞扫描 + 三份依赖清单一致性（`TestDependencyParity`） |
 | `repo-guardrails.yml` | push/PR | 超大文件/复杂度**棘轮**、版本与许可证一致、locale 双语对称（`scripts/check_repo_guardrails.py`） |
+| `perf.yml` | push/PR | 启动性能守卫：入口导入 / MainWindow 装配 / 首屏耗时**棘轮**，启动期禁止泄漏重依赖或提前创建 `QWebEngineView`（`scripts/check_startup_perf.py`） |
 | `release.yml` | tag / 手动 | PyInstaller 打包 + Inno Setup + 发布 |
 
 **CI 耗时约定（PR 快速反馈）**：PR 只保留「能反映本次改动」的最小集合，完整矩阵与双平台打包留给 `main` 的 push / 手动触发；

@@ -1,0 +1,104 @@
+name: Performance
+
+# 启动性能守卫：只盯「冷启动」这一条用户可感知的关键路径。
+#
+# 脚本 `mathlab/scripts/check_startup_perf.py` 是阈值与检查项的唯一真源：
+#   - P1 入口导入耗时 / P3 MainWindow 装配与首屏展示耗时（棘轮阈值，只降不升）
+#   - P2 启动期不得泄漏 sympy / matplotlib / scipy / sklearn / openai / clr … 等重依赖
+#   - P4 隐藏面板（JupyterPanel / LatexChatWidget / AutocompleteTextEdit）与
+#        MainWindow 冷启动不得提前创建 QWebEngineView
+#
+# PR 与 push 都只跑 ubuntu 单 job（共享 runner 的耗时波动远大于平台差异）；
+# 需要跨平台数据时用 workflow_dispatch 手动触发后查看 artifact。
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - 'mathlab/**.py'
+      - 'requirements.txt'
+      - 'mathlab/scripts/check_startup_perf.py'
+      - '.github/workflows/perf.yml'
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - 'mathlab/**.py'
+      - 'requirements.txt'
+      - 'mathlab/scripts/check_startup_perf.py'
+      - '.github/workflows/perf.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: '3.11'
+
+jobs:
+  startup-perf:
+    name: Startup Performance (Ubuntu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Python
+        uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+          cache-dependency-path: requirements.txt
+
+      - name: Install Linux GUI dependencies (xvfb)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xinerama0 libxcb-xfixes0 x11-utils libegl1 libgl1 libglib2.0-0
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run startup performance guard
+        id: perf
+        run: |
+          # 不能用 set -e：管道失败时 bash 会立即退出，PIPESTATUS 那行永远不执行。
+          # 这里显式取管道首段的返回码并作为步骤退出码传播。
+          set -uo pipefail
+          xvfb-run --auto-servernum python mathlab/scripts/check_startup_perf.py \
+            --report --json test-results/perf-results.json | tee /tmp/perf.txt
+          rc=${PIPESTATUS[0]}
+          echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
+          exit "$rc"
+
+      - name: Publish summary
+        if: always()
+        run: |
+          {
+            echo "## 启动性能守卫"
+            echo ""
+            cat /tmp/perf.txt 2>/dev/null || echo "（无报告输出）"
+            echo ""
+            echo "---"
+            echo "阈值与检查项的唯一真源：\`mathlab/scripts/check_startup_perf.py\`"
+            echo "耗时阈值只降不升；重依赖泄漏与提前创建 QWebEngineView 为确定性硬门禁。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload performance report
+        if: always()
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: startup-perf-results
+          path: |
+            test-results/perf-results.json
+          retention-days: 14
