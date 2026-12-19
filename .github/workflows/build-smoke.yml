@@ -127,6 +127,13 @@ jobs:
           cache: 'pip'
           cache-dependency-path: requirements.txt
 
+      - name: Install Linux GUI dependencies (PySide6 import smoke)
+        if: runner.os == 'Linux'
+        run: |
+          # PySide6 导入期即链接 libEGL 等系统库；与 test.yml 的 Linux GUI 依赖保持一致
+          sudo apt-get update
+          sudo apt-get install -y xvfb libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xinerama0 libxcb-xfixes0 x11-utils libegl1 libgl1 libglib2.0-0
+
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
