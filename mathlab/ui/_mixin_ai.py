@@ -43,6 +43,9 @@ class AIMixin:
         # 0. 初始化学生认知模型管理器（自适应学习核心）
         self.student_model_manager = StudentModelManager()
         self.student_model = self.student_model_manager.get_model("default")
+        # 课堂生成器（P0-3）从 AI 面板读取学生画像以注入 ZPD / UDL 约束
+        if hasattr(self, "ai_tools_panel"):
+            self.ai_tools_panel.student_model = self.student_model
 
         # 1. 初始化联邦路由大脑，注入学生模型
         self.agent_registry = AgentRegistry(self.ai_manager, student_model=self.student_model)
@@ -233,6 +236,19 @@ class AIMixin:
         # AI 光标隐退
         if hasattr(self, "ai_cursor"):
             self.ai_cursor.setVisible(False)
+
+    def _on_lesson_generated(self, lesson):
+        """课堂生成完成（P0-3）：写入当前工程的课堂段，随保存/自动保存落盘。"""
+        if not isinstance(lesson, dict) or not lesson:
+            return
+        self.current_lesson = lesson
+        if hasattr(self, "project_manager"):
+            self.project_manager.lesson = lesson
+        logger.info(
+            "课堂已生成并写入当前工程: title=%s, scenes=%d",
+            lesson.get("title", ""),
+            len(lesson.get("scenes", [])),
+        )
 
     def execute_ai_action(self, action_data: dict) -> None:
         action = action_data.get("action")

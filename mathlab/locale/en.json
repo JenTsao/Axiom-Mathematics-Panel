@@ -614,5 +614,39 @@
     "ai_unavailable": "AI grading is unavailable. Retry later or check the API key settings.",
     "correct_answer_is": "The correct answer is: {answer}",
     "difficulty_unknown": "No answer history yet; start with basic questions."
+  },
+  "lesson": {
+    "title": "Lesson Generator",
+    "topic_label": "Lesson topic",
+    "topic_placeholder": "e.g. Geometric meaning of the derivative",
+    "materials_label": "Reference materials (optional, one per line)",
+    "materials_placeholder": "Paste textbook excerpts or notes, one per line",
+    "generate": "Generate lesson",
+    "cancel": "Cancel",
+    "status": {
+      "idle": "Enter a topic and click Generate lesson: the outline is created first, then each scene is generated and validated.",
+      "cancelling": "Cancelling; waiting for the current request to finish...",
+      "cancelled": "Generation cancelled. The current project was not changed."
+    },
+    "progress": {
+      "starting": "Preparing lesson generation...",
+      "outline": "Stage 1: generating the lesson outline...",
+      "scene": "Stage 2: generating scene {current}/{total}...",
+      "validate": "Validating lesson structure...",
+      "complete": "Lesson generated."
+    },
+    "result": {
+      "summary": "Generated \"{title}\" with {count} scenes and saved it to the current project."
+    },
+    "error": {
+      "empty_topic": "Please enter a lesson topic first.",
+      "no_ai": "No AI client configured. Add an API key in Preferences first.",
+      "llm_failed": "Model call failed: {error}",
+      "empty_response": "The model returned an empty response. Please retry.",
+      "repair_failed": "Model output failed validation after one automatic repair: {errors}",
+      "invalid_lesson": "Lesson structure validation failed: {errors}",
+      "failed": "Lesson generation failed: {error}",
+      "cancelled": "Generation cancelled."
+    }
   }
 }

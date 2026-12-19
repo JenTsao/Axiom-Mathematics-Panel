@@ -614,5 +614,39 @@
     "ai_unavailable": "AI 判分暂不可用，请稍后重试或检查 API Key 配置。",
     "correct_answer_is": "正确答案是：{answer}",
     "difficulty_unknown": "还没有答题记录，先从基础题开始。"
+  },
+  "lesson": {
+    "title": "课堂生成",
+    "topic_label": "课堂主题",
+    "topic_placeholder": "例如：导数的几何意义",
+    "materials_label": "参考资料（可选，每行一条）",
+    "materials_placeholder": "粘贴教材片段或知识点说明，每行一条",
+    "generate": "生成课堂",
+    "cancel": "取消生成",
+    "status": {
+      "idle": "输入主题后点击“生成课堂”：先生成大纲，再逐个生成场景并校验。",
+      "cancelling": "正在取消，等待当前请求结束…",
+      "cancelled": "已取消生成，当前工程未改动。"
+    },
+    "progress": {
+      "starting": "正在准备课堂生成…",
+      "outline": "第一阶段：生成课堂大纲…",
+      "scene": "第二阶段：生成场景 {current}/{total}…",
+      "validate": "校验课堂结构…",
+      "complete": "课堂生成完成。"
+    },
+    "result": {
+      "summary": "已生成课堂「{title}」，共 {count} 个场景，并写入当前工程。"
+    },
+    "error": {
+      "empty_topic": "请先输入课堂主题。",
+      "no_ai": "未配置 AI 客户端，请先在偏好设置中填写 API Key。",
+      "llm_failed": "模型调用失败：{error}",
+      "empty_response": "模型返回了空内容，请稍后重试。",
+      "repair_failed": "模型输出未能通过校验（已自动修复一次）：{errors}",
+      "invalid_lesson": "课堂结构校验失败：{errors}",
+      "failed": "课堂生成失败：{error}",
+      "cancelled": "生成已取消。"
+    }
   }
 }

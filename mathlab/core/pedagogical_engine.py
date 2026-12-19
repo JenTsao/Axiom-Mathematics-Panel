@@ -206,6 +206,24 @@ class PedagogicalPromptBuilder:
 
         return constraint
 
+    def build_lesson_constraint(self) -> str:
+        """构建课堂生成阶段的教学法约束（Bloom / ZPD / UDL / 脚手架 / 苏格拉底）。
+
+        供两阶段课堂生成器注入大纲与场景提示词；没有学生模型时 ZPD 段自然为空，
+        Bloom 与 UDL 约束仍会给出。
+
+        Returns:
+            可直接拼接进提示词的教学法约束文本。
+        """
+        constraints = [
+            self._build_bloom_ladder_constraint(),
+            self._build_zpd_constraint(),
+            self._build_udl_constraint(),
+            self._build_scaffolding_constraint(),
+            self._build_socratic_constraint(),
+        ]
+        return "\n\n".join(text for text in constraints if text)
+
     def _build_bloom_ladder_constraint(self) -> str:
         """构建 Bloom 认知层级梯度约束。"""
         current_level = CognitiveLevel.UNDERSTAND

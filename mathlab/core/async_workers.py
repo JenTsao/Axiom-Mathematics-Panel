@@ -277,3 +277,66 @@ class AIGeneratePointsWorker(TaskWorker):
 
         super().__init__(ai_manager.generate_random_points, n, x_range, y_range)
         self.setAutoDelete(True)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# 课堂生成 Worker（P0-3）：后台运行 LessonGenerator，支持分阶段进度与取消
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class LessonWorkerSignals(QObject):
+    """课堂生成 Worker 的信号：分阶段进度字典、完成结果、可读错误、已取消。"""
+
+    progress = Signal(object)  # {"stage", "current", "total", "percent", "message"}
+    finished = Signal(object)  # 生成的 lesson 字典
+    error = Signal(str)  # 可直接展示给用户的错误信息
+    cancelled = Signal()
+
+
+class LessonGenerationWorker(QRunnable):
+    """把 ``LessonGenerator.generate`` 放进线程池执行，信号回主线程。
+
+    取消通过 ``cancel()`` 置位 ``cancel_event``：生成器在每个场景与模型调用
+    前后检查该标志并抛出 ``LessonGenerationCancelled``。
+    """
+
+    def __init__(self, generator, topic, materials=None, **options):
+        super().__init__()
+        self.generator = generator
+        self.topic = topic
+        self.materials = materials
+        self.options = options
+        self.signals = LessonWorkerSignals()
+        self.cancel_event = threading.Event()
+        self.setAutoDelete(True)
+
+    def cancel(self) -> None:
+        """请求取消；当前模型调用返回后生效。"""
+        self.cancel_event.set()
+
+    def run(self):
+        from mathlab.core.lesson_generator import (
+            LessonGenerationCancelled,
+            LessonGenerationError,
+        )
+
+        try:
+            lesson = self.generator.generate(
+                self.topic,
+                self.materials,
+                on_progress=self.signals.progress.emit,
+                cancel_event=self.cancel_event,
+                **self.options,
+            )
+            if self.cancel_event.is_set():
+                self.signals.cancelled.emit()
+                return
+            self.signals.finished.emit(lesson)
+        except LessonGenerationCancelled:
+            self.signals.cancelled.emit()
+        except LessonGenerationError as exc:
+            logger.warning("课堂生成失败: %s", exc)
+            self.signals.error.emit(str(exc))
+        except Exception as exc:  # noqa: BLE001 - 兜底成可读错误，避免线程池吞异常
+            logger.exception("课堂生成出现未预期异常")
+            self.signals.error.emit(str(exc) or exc.__class__.__name__)

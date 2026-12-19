@@ -52,9 +52,10 @@ from mathlab.core.ai_tools import (
     tool_ok,
     validate_tool_call,
 )
-from mathlab.core.async_workers import TaskWorker
+from mathlab.core.async_workers import LessonGenerationWorker, TaskWorker
 from mathlab.core.context_assembler import ContextAssembler
 from mathlab.core.jupyter_manager import get_jupyter_sandbox
+from mathlab.core.lesson_generator import LessonGenerator
 from mathlab.core.memory_manager import ChatMemoryManager
 from mathlab.core.prompt_manager import prompt_manager
 from mathlab.ui.animated_widgets import BreathingLabel, SmoothCollapsibleBox
@@ -89,11 +90,16 @@ class AIToolsPanel(QDockWidget):
     recognize_requested = Signal(list)
     generate_points = Signal(int)
     action_requested = Signal(dict)
+    lesson_generated = Signal(dict)
 
     def __init__(self, parent=None):
         super().__init__(t("ai_tools.title"), parent)
         self.setAllowedAreas(Qt.RightDockWidgetArea)
         self.worker = None  # AIRequestWorker(QThread) 实例
+        self.lesson_worker = None  # LessonGenerationWorker（后台课堂生成）
+        self.lesson_running = False
+        self.last_lesson = None
+        self.student_model = None  # 由 MainWindow 注入，用于个性化教学法约束
         self.context_assembler = ContextAssembler(prompt_manager)
 
         self.widget = QWidget()
@@ -347,6 +353,46 @@ class AIToolsPanel(QDockWidget):
 
         self.tab_widget.addTab(self.assistant_tab, t("ai_tools.ai_assistant"))
 
+        # ------------------------------------------------------------------
+        # Tab 5: 课堂生成（P0-3 两阶段课堂生成器：大纲 → 场景 → 质量门）
+        # ------------------------------------------------------------------
+        self.lesson_tab = QWidget()
+        self.lesson_layout = QVBoxLayout(self.lesson_tab)
+        self.lesson_topic_label = QLabel(t("lesson.topic_label"))
+        self.lesson_topic_input = QLineEdit()
+        self.lesson_topic_input.setObjectName("lessonTopicInput")
+        self.lesson_topic_input.setPlaceholderText(t("lesson.topic_placeholder"))
+        self.lesson_materials_label = QLabel(t("lesson.materials_label"))
+        self.lesson_materials_input = QPlainTextEdit()
+        self.lesson_materials_input.setObjectName("lessonMaterialsInput")
+        self.lesson_materials_input.setPlaceholderText(t("lesson.materials_placeholder"))
+        self.lesson_materials_input.setFixedHeight(96)
+        self.lesson_generate_btn = QPushButton(t("lesson.generate"))
+        self.lesson_generate_btn.setObjectName("lessonGenerateBtn")
+        self.lesson_cancel_btn = QPushButton(t("lesson.cancel"))
+        self.lesson_cancel_btn.setObjectName("lessonCancelBtn")
+        self.lesson_cancel_btn.setEnabled(False)
+        self.lesson_progress = QProgressBar()
+        self.lesson_progress.setObjectName("lessonProgress")
+        self.lesson_progress.setRange(0, 100)
+        self.lesson_progress.setValue(0)
+        self.lesson_status_label = QLabel(t("lesson.status.idle"))
+        self.lesson_status_label.setObjectName("lessonStatusLabel")
+        self.lesson_status_label.setWordWrap(True)
+        lesson_buttons = QHBoxLayout()
+        lesson_buttons.addWidget(self.lesson_generate_btn)
+        lesson_buttons.addWidget(self.lesson_cancel_btn)
+        lesson_buttons.addStretch()
+        self.lesson_layout.addWidget(self.lesson_topic_label)
+        self.lesson_layout.addWidget(self.lesson_topic_input)
+        self.lesson_layout.addWidget(self.lesson_materials_label)
+        self.lesson_layout.addWidget(self.lesson_materials_input)
+        self.lesson_layout.addLayout(lesson_buttons)
+        self.lesson_layout.addWidget(self.lesson_progress)
+        self.lesson_layout.addWidget(self.lesson_status_label)
+        self.lesson_layout.addStretch()
+        self.tab_widget.addTab(self.lesson_tab, t("lesson.title"))
+
         # ── 统一异步任务加载条（R-16 / A-08）────────────────────────────
         self.loading_banner = QFrame()
         self.loading_banner.setObjectName("aiLoadingBanner")
@@ -377,6 +423,8 @@ class AIToolsPanel(QDockWidget):
         self.cluster_button.clicked.connect(self.on_cluster)
         self.run_button.clicked.connect(self.on_run_training)
         self.stop_training_button.clicked.connect(self.on_stop_training)
+        self.lesson_generate_btn.clicked.connect(self.on_generate_lesson)
+        self.lesson_cancel_btn.clicked.connect(self.on_cancel_lesson)
 
         self.drawing_view.mousePressEvent = self.on_drawing_press
         self.drawing_view.mouseMoveEvent = self.on_drawing_move
@@ -396,6 +444,7 @@ class AIToolsPanel(QDockWidget):
         self.tab_widget.setTabText(2, t("ai_tools.clustering"))
         self.tab_widget.setTabText(3, t("ai_tools.training_notebook"))
         self.tab_widget.setTabText(4, t("ai_tools.ai_assistant"))
+        self.tab_widget.setTabText(5, t("lesson.title"))
 
         # Scatter tab
         self.model_type_label.setText(t("ai_tools.model_type"))
@@ -429,6 +478,90 @@ class AIToolsPanel(QDockWidget):
         self.chat_input.setPlaceholderText(t("ai_tools.ask_question"))
         if not self.is_generating:
             self.send_button.setText(t("ai_tools.send"))
+
+        # Lesson tab
+        self.lesson_topic_label.setText(t("lesson.topic_label"))
+        self.lesson_topic_input.setPlaceholderText(t("lesson.topic_placeholder"))
+        self.lesson_materials_label.setText(t("lesson.materials_label"))
+        self.lesson_materials_input.setPlaceholderText(t("lesson.materials_placeholder"))
+        self.lesson_generate_btn.setText(t("lesson.generate"))
+        self.lesson_cancel_btn.setText(t("lesson.cancel"))
+        if not self.lesson_running:
+            self.lesson_status_label.setText(t("lesson.status.idle"))
+
+    # ------------------------------------------------------------------
+    # 课堂生成（P0-3）
+    # ------------------------------------------------------------------
+    def on_generate_lesson(self):
+        """启动后台课堂生成；完成后经 ``lesson_generated`` 交给主窗口写入当前工程。"""
+        if self.lesson_running:
+            return
+        topic = self.lesson_topic_input.text().strip()
+        if not topic:
+            self.lesson_status_label.setText(t("lesson.error.empty_topic"))
+            return
+        main_win = self.window()
+        ai_manager = getattr(main_win, "ai_manager", None)
+        materials = [line.strip() for line in self.lesson_materials_input.toPlainText().splitlines() if line.strip()]
+        generator = LessonGenerator(ai_manager=ai_manager, student_model=self.student_model)
+        worker = LessonGenerationWorker(generator, topic, materials)
+        worker.signals.progress.connect(self._on_lesson_progress)
+        worker.signals.finished.connect(self._on_lesson_finished)
+        worker.signals.error.connect(self._on_lesson_error)
+        worker.signals.cancelled.connect(self._on_lesson_cancelled)
+        self.lesson_worker = worker
+        self._set_lesson_running(True)
+        self.lesson_status_label.setText(t("lesson.progress.starting"))
+        QThreadPool.globalInstance().start(worker)
+
+    def on_cancel_lesson(self):
+        """请求取消正在进行的课堂生成（当前模型调用返回后生效）。"""
+        if self.lesson_worker is not None:
+            self.lesson_worker.cancel()
+            self.lesson_cancel_btn.setEnabled(False)
+            self.lesson_status_label.setText(t("lesson.status.cancelling"))
+
+    def _set_lesson_running(self, running: bool):
+        self.lesson_running = running
+        self.lesson_generate_btn.setEnabled(not running)
+        self.lesson_cancel_btn.setEnabled(running)
+        self.lesson_topic_input.setEnabled(not running)
+        self.lesson_materials_input.setEnabled(not running)
+        if running:
+            self.lesson_progress.setValue(0)
+
+    def _on_lesson_progress(self, payload):
+        if not isinstance(payload, dict):
+            return
+        percent = payload.get("percent")
+        if isinstance(percent, int):
+            self.lesson_progress.setValue(max(0, min(100, percent)))
+        message = payload.get("message")
+        if message:
+            self.lesson_status_label.setText(str(message))
+
+    def _on_lesson_finished(self, lesson):
+        self.lesson_worker = None
+        self._set_lesson_running(False)
+        self.lesson_progress.setValue(100)
+        if not isinstance(lesson, dict):
+            return
+        self.last_lesson = lesson
+        self.lesson_status_label.setText(
+            t("lesson.result.summary", title=lesson.get("title", ""), count=len(lesson.get("scenes", [])))
+        )
+        self.lesson_generated.emit(lesson)
+
+    def _on_lesson_error(self, error_msg: str):
+        self.lesson_worker = None
+        self._set_lesson_running(False)
+        self.lesson_status_label.setText(t("lesson.error.failed", error=error_msg))
+
+    def _on_lesson_cancelled(self):
+        self.lesson_worker = None
+        self._set_lesson_running(False)
+        self.lesson_progress.setValue(0)
+        self.lesson_status_label.setText(t("lesson.status.cancelled"))
 
     # ------------------------------------------------------------------
     # Slot handlers

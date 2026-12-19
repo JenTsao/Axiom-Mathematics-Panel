@@ -56,6 +56,7 @@ class SignalsMixin:
         self.ai_tools_panel.cluster_requested.connect(self.on_ai_cluster_requested)
         self.ai_tools_panel.recognize_requested.connect(self.on_ai_recognize_requested)
         self.ai_tools_panel.generate_points.connect(self.on_ai_generate_points)
+        self.ai_tools_panel.lesson_generated.connect(self._on_lesson_generated)
 
         # 连接函数探索器信号
         self.function_explorer.function_added.connect(self.on_function_added)
