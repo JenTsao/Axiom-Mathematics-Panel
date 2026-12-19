@@ -201,10 +201,10 @@ class TestAiClientNetworkHardening:
 
     def test_describe_api_error_does_not_leak_base_url(self):
         """错误文案面向用户，不能带出部署地址。"""
-        import httpx
-
         if not ai_mod.OPENAI_AVAILABLE:
             pytest.skip("未安装 openai SDK")
+        # httpx 是 openai SDK 的传递依赖，用来构造 Request/Response；缺失则跳过
+        httpx = pytest.importorskip("httpx")
 
         request = httpx.Request("POST", "http://internal-gw.corp:8080/v1/chat/completions")
         exc = ai_mod.APIConnectionError(
@@ -220,10 +220,9 @@ class TestAiClientNetworkHardening:
         assert text  # 不能是空串，UI 需要可见提示
 
     def test_describe_api_error_classifies_auth(self):
-        import httpx
-
         if not ai_mod.OPENAI_AVAILABLE:
             pytest.skip("未安装 openai SDK")
+        httpx = pytest.importorskip("httpx")
 
         request = httpx.Request("POST", "http://internal-gw.corp:8080/v1/chat/completions")
         response = httpx.Response(401, request=request)
