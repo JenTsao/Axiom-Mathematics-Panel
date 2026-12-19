@@ -6,19 +6,6 @@ from functools import lru_cache
 
 import numpy as np
 from PySide6.QtCore import QObject, Signal
-from sympy import (
-    Abs,
-    Eq,
-    cos,
-    exp,
-    lambdify,
-    log,
-    pi,
-    sin,
-    sqrt,
-    symbols,
-    tan,
-)
 
 # 星号导入用于向后兼容（外部代码可能使用 `from geometry_engine import *`）
 # 重新导出所有几何模型类（已拆分到 mathlab.core.models 子包），保持向后兼容
@@ -45,19 +32,31 @@ from mathlab.core.models import (
     Sphere,
 )
 
-# 约束表达式中允许使用的数学函数/常量
-_CONSTRAINT_LOCAL_FUNCS = {
-    "Eq": Eq,
-    "sqrt": sqrt,
-    "sin": sin,
-    "cos": cos,
-    "tan": tan,
-    "pi": pi,
-    "exp": exp,
-    "log": log,
-    "Abs": Abs,
-    "pow": pow,
-}
+# sympy 延迟到约束解析 / 符号求解时再导入（约 0.7s），避免拖慢冷启动。
+
+
+# 约束表达式中允许使用的数学函数/常量（首次需要时才导入 sympy 构造）
+_CONSTRAINT_LOCAL_FUNCS = None
+
+
+def _get_constraint_local_funcs():
+    global _CONSTRAINT_LOCAL_FUNCS
+    if _CONSTRAINT_LOCAL_FUNCS is None:
+        from sympy import Abs, Eq, cos, exp, log, pi, sin, sqrt, tan
+
+        _CONSTRAINT_LOCAL_FUNCS = {
+            "Eq": Eq,
+            "sqrt": sqrt,
+            "sin": sin,
+            "cos": cos,
+            "tan": tan,
+            "pi": pi,
+            "exp": exp,
+            "log": log,
+            "Abs": Abs,
+            "pow": pow,
+        }
+    return _CONSTRAINT_LOCAL_FUNCS
 
 
 @lru_cache(maxsize=256)
@@ -68,7 +67,9 @@ def _compile_constraint_func(constraint_str: str, var_names: tuple):
     而 lambdify 编译单个方程需数十毫秒；表达式与变量不变时直接复用。
     解析或编译失败时返回 None，调用方跳过该约束。
     """
-    local_dict = dict(_CONSTRAINT_LOCAL_FUNCS)
+    from sympy import Eq, lambdify, symbols
+
+    local_dict = dict(_get_constraint_local_funcs())
     symbol_seq = []
     for name in var_names:
         sym = symbols(name)
@@ -552,6 +553,7 @@ class GeometryEngine(QObject):
     def solve_constraints(self):
         import numpy as np
         from scipy.optimize import least_squares
+        from sympy import Eq, lambdify, symbols
 
         variables = []
         var_names = []

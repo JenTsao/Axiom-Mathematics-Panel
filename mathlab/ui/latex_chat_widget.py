@@ -3,11 +3,15 @@ import os
 
 from PySide6.QtCore import QTimer, QUrl
 from PySide6.QtWebEngineWidgets import QWebEngineView
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 
-class LatexChatWidget(QWebEngineView):
+class LatexChatWidget(QWidget):
     """
     基于 WebEngine 的工业级 Markdown + LaTeX 渲染器
+
+    内部 QWebEngineView 延迟到首次显示或真正需要渲染消息时再创建，
+    避免应用启动阶段同步拉起 Chromium 渲染进程。
     """
 
     # 流式渲染节流窗口（毫秒）：窗口内到达的碎片合并为一次重绘
@@ -16,9 +20,9 @@ class LatexChatWidget(QWebEngineView):
     def __init__(self, parent=None):
         super().__init__(parent)
 
-        # 加载刚才写好的 HTML 引擎
-        html_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "resources", "chat_renderer.html"))
-        self.setUrl(QUrl.fromLocalFile(html_path))
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._view = None
 
         # 维护一份纯净的聊天记录结构，用于整体重绘防撕裂
         self.chat_history = []
@@ -31,6 +35,24 @@ class LatexChatWidget(QWebEngineView):
         self._render_timer.setInterval(self._STREAM_RENDER_INTERVAL_MS)
         self._render_timer.timeout.connect(self._on_stream_render_tick)
         self._render_dirty = False
+
+    def _ensure_view(self):
+        """按需创建内部 WebEngine 视图并加载渲染页面。"""
+        if self._view is not None:
+            return self._view
+        view = QWebEngineView(self)
+        self._layout.addWidget(view)
+        html_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "resources", "chat_renderer.html"))
+        view.setUrl(QUrl.fromLocalFile(html_path))
+        self._view = view
+        return view
+
+    def showEvent(self, event):  # noqa: N802 - Qt 命名约定
+        super().showEvent(event)
+        if self._view is None:
+            self._ensure_view()
+            if self.chat_history or self._current_streaming_content:
+                self._render_to_webview()
 
     def _stop_stream_throttle(self):
         self._render_timer.stop()
@@ -94,6 +116,10 @@ class LatexChatWidget(QWebEngineView):
 
     def _render_to_webview(self):
         """将内部历史记录转换为 HTML 并推送到 JS 引擎"""
+        if self._view is None and not self.isVisible():
+            # 面板尚未展示：暂不拉起 WebEngine，待 showEvent 时统一渲染
+            return
+        view = self._ensure_view()
         html_parts = []
 
         # 1. 渲染历史固化消息
@@ -145,7 +171,7 @@ class LatexChatWidget(QWebEngineView):
         }})();
         """
 
-        self.page().runJavaScript(js_code)
+        view.page().runJavaScript(js_code)
 
     def _escape_html(self, text: str) -> str:
         """简单的用户输入转义，防止 XSS"""

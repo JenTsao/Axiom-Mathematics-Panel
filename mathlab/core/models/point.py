@@ -1,5 +1,3 @@
-from sympy import latex, symbols
-
 from mathlab.core.models.base import GeometricObject
 
 
@@ -16,6 +14,8 @@ class Point(GeometricObject):
     def symbolic_expr(self):
         """首次访问时才创建符号元组（仅供约束求解等场景使用）。"""
         if self._symbolic_expr is None:
+            from sympy import symbols
+
             safe_name = self.name.replace("-", "_")
             self._symbolic_expr = (
                 symbols(f"x_{safe_name}"),
@@ -41,6 +41,8 @@ class Point(GeometricObject):
             self.coordinates["z"] = z
 
     def to_latex(self):
+        from sympy import latex
+
         x = self.coordinates.get("x", 0)
         y = self.coordinates.get("y", 0)
         z = self.coordinates.get("z", 0)

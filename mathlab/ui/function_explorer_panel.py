@@ -34,14 +34,13 @@ from PySide6.QtWidgets import (
 from mathlab.utils.i18n_manager import t
 
 # 尝试引入我们的智能微积分求解器 (如果是通过依赖注入或外层调用，也可仅发射信号)
+# C# 引擎与 sympy 均按需加载：避免冷启动时导入 pythonnet / sympy 拖慢启动。
 try:
-    import sympy as sp
+    from mathlab.core.cs_calculus_engine import get_cs_calculus
+except ImportError:  # pragma: no cover - 取决于部署环境
+    get_cs_calculus = None
 
-    from mathlab.core.cs_calculus_engine import CS_CALCULUS_AVAILABLE, get_cs_calculus
-
-    HAS_CALCULUS_ENGINE = CS_CALCULUS_AVAILABLE
-except ImportError:
-    HAS_CALCULUS_ENGINE = False
+HAS_CALCULUS_ENGINE = get_cs_calculus is not None
 
 
 class ParameterSlider(QWidget):
@@ -323,7 +322,8 @@ class FunctionExplorerPanel(QDockWidget):
 
     def _on_calculate_integral(self):
         """触发计算定积分并绘图"""
-        if not HAS_CALCULUS_ENGINE:
+        engine = get_cs_calculus() if get_cs_calculus is not None else None
+        if engine is None:
             QMessageBox.information(self, "提示", "请先在核心引擎中启用 C# 微积分模块。")
             return
 
@@ -335,6 +335,8 @@ class FunctionExplorerPanel(QDockWidget):
             return
 
         try:
+            import sympy as sp
+
             a, b = float(a_str), float(b_str)
             # 1. 编译为极速 Python 字节码函数
             x = sp.Symbol("x")
@@ -343,9 +345,6 @@ class FunctionExplorerPanel(QDockWidget):
 
             # 2. 呼叫 C# 引擎秒算高斯-克朗罗德积分
             self.int_result_label.setText("计算中...")
-            engine = get_cs_calculus()
-            if engine is None:
-                raise RuntimeError(t("errors.cs_calculus_engine_unavailable"))
             area_val = engine.integrate_adaptive(fast_func, a, b, tol=1e-8)
 
             # 3. 更新 UI
@@ -360,7 +359,8 @@ class FunctionExplorerPanel(QDockWidget):
 
     def _on_calculate_tangent(self):
         """触发计算切线并绘图"""
-        if not HAS_CALCULUS_ENGINE:
+        engine = get_cs_calculus() if get_cs_calculus is not None else None
+        if engine is None:
             QMessageBox.information(self, "提示", "请先在核心引擎中启用 C# 微积分模块。")
             return
 
@@ -372,6 +372,8 @@ class FunctionExplorerPanel(QDockWidget):
             return
 
         try:
+            import sympy as sp
+
             x0 = float(x0_str)
             x = sp.Symbol("x")
             sp_expr = sp.sympify(expr)
@@ -379,9 +381,6 @@ class FunctionExplorerPanel(QDockWidget):
 
             # 1. 调用 C# 引擎计算在 x0 处的导数 (斜率)
             self.deriv_result_label.setText("计算中...")
-            engine = get_cs_calculus()
-            if engine is None:
-                raise RuntimeError(t("errors.cs_calculus_engine_unavailable"))
             slope_k = engine.differentiate(fast_func, x0)
 
             # 2. 计算出具体函数值 y0

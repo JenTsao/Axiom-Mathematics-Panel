@@ -1,7 +1,6 @@
 from collections import deque
 
 import numpy as np
-from sympy import latex
 
 # C# 引擎导入期已自行降级（get_cs_geometry 返回 None）；此处保留兜底，
 # 防止 utils 等上游依赖异常时击穿本模块。
@@ -276,5 +275,7 @@ class Intersection(GeometricObject):
         return data
 
     def to_latex(self):
+        from sympy import latex
+
         x, y = self.coordinates.get("x", 0), self.coordinates.get("y", 0)
         return rf"{self.name} = ({latex(x)}, {latex(y)})"

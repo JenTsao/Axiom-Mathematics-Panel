@@ -9,10 +9,7 @@ import time
 from collections import deque
 from typing import Any, Dict, Optional
 
-try:
-    from jupyter_client import KernelManager
-except ImportError:
-    KernelManager = None  # type: ignore
+from mathlab.core.sandbox_security import is_code_safe
 
 try:
     from mathlab.utils.logger import get_logger
@@ -23,7 +20,22 @@ except ImportError:
 
     logger = logging.getLogger(__name__)
 
-from mathlab.core.sandbox_security import is_code_safe
+# jupyter_client 导入链较重（约 0.25s），推迟到真正创建内核沙盒时再加载。
+KernelManager = None  # type: ignore
+
+
+def _load_kernel_manager():
+    """按需导入 jupyter_client.KernelManager；缺失时返回 None。"""
+    global KernelManager
+    if KernelManager is None:
+        try:
+            from jupyter_client import KernelManager as _KernelManager
+
+            KernelManager = _KernelManager
+        except ImportError:
+            return None
+    return KernelManager
+
 
 # ============================================================
 #  JupyterSandbox — 进程级隔离的代码执行沙箱
@@ -40,10 +52,11 @@ class JupyterSandbox:
     _MEMORY_LIMIT_MB = 512
 
     def __init__(self) -> None:
-        if KernelManager is None:
+        kernel_manager_cls = _load_kernel_manager()
+        if kernel_manager_cls is None:
             raise ImportError("jupyter_client 未安装，无法启动 JupyterSandbox。")
 
-        self.km = KernelManager(kernel_name="python3")
+        self.km = kernel_manager_cls(kernel_name="python3")
         self.km.start_kernel()
         self.kc = self.km.client()
         self.kc.start_channels()

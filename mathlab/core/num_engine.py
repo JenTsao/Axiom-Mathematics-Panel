@@ -2,12 +2,38 @@ import os
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 import numpy as np
-import scipy.fft as fft  # 傅里叶变换模块
-import scipy.integrate as integrate
-import scipy.linalg as la
-import scipy.optimize as opt  # 优化模块
-import scipy.signal as sig  # 信号处理模块
-import scipy.stats as stats  # 统计模块
+
+
+class _LazyScipyModule:
+    """延迟导入 SciPy 子模块：首次属性访问时才真正 import。
+
+    scipy 整条导入链（signal/integrate/stats 等）耗时约 0.7s，
+    作为可选数值后端不应拖慢应用冷启动。
+    """
+
+    __slots__ = ("_name", "_module")
+
+    def __init__(self, name: str):
+        self._name = name
+        self._module = None
+
+    def __getattr__(self, attr: str) -> Any:
+        module = self._module
+        if module is None:
+            import importlib
+
+            module = importlib.import_module(self._name)
+            self._module = module
+        return getattr(module, attr)
+
+
+# 傅里叶变换 / 积分 / 线性代数 / 优化 / 信号处理 / 统计模块（按需加载）
+fft = _LazyScipyModule("scipy.fft")
+integrate = _LazyScipyModule("scipy.integrate")
+la = _LazyScipyModule("scipy.linalg")
+opt = _LazyScipyModule("scipy.optimize")
+sig = _LazyScipyModule("scipy.signal")
+stats = _LazyScipyModule("scipy.stats")
 
 try:
     from mathlab.utils.logger import get_logger

@@ -165,6 +165,9 @@ class JupyterPanel(QWidget):
     def __init__(self, jupyter_url: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.jupyter_url = jupyter_url
+        self._browser = None
+        self._layout: QVBoxLayout | None = None
+        self._pending_load = False
         self._diagnosis_ready.connect(self._show_diagnosis)
         self._setup_ui()
 
@@ -178,6 +181,7 @@ class JupyterPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
+        self._layout = layout
 
         if not _WEBENGINE_AVAILABLE:
             self._show_no_webengine_error(layout)
@@ -187,27 +191,41 @@ class JupyterPanel(QWidget):
         self._card = _LoadingCard(self)
         layout.addWidget(self._card)
 
-        # Web 引擎视图
-        self._browser = QWebEngineView(self)
-        self._browser.hide()
-        layout.addWidget(self._browser)
+        # 重试按钮
+        self._card.retry_btn.clicked.connect(self._reload)
+
+        # P1 Web 主题桥：主题切换时把 token 变量推给 Jupyter 页面
+        theme_signals.theme_changed.connect(self._on_theme_changed)
+
+    def _ensure_browser(self):
+        """按需创建 QWebEngineView（冷启动不拉起 Chromium，首次展示 Jupyter 时才初始化）。"""
+        if self._browser is not None:
+            return self._browser
+
+        browser = QWebEngineView(self)
+        browser.hide()
+        if self._layout is not None:
+            self._layout.addWidget(browser)
 
         # 配置 WebEngine 安全策略（允许本地 localhost 的混合内容）
-        settings = self._browser.page().settings()
+        settings = browser.page().settings()
         settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, True)
         settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptEnabled, True)
         settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows, True)
         settings.setAttribute(QWebEngineSettings.WebAttribute.AllowRunningInsecureContent, True)
 
         # 允许 Jupyter 内部右键菜单正常工作
-        self._browser.setContextMenuPolicy(Qt.NoContextMenu)
+        browser.setContextMenuPolicy(Qt.NoContextMenu)
+        browser.loadFinished.connect(self._on_load_finished)
 
-        self._browser.loadFinished.connect(self._on_load_finished)
-        # P1 Web 主题桥：主题切换时把 token 变量推给 Jupyter 页面
-        theme_signals.theme_changed.connect(self._on_theme_changed)
+        self._browser = browser
+        return browser
 
-        # 重试按钮
-        self._card.retry_btn.clicked.connect(self._reload)
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt 命名约定
+        super().showEvent(event)
+        if self._pending_load:
+            self._pending_load = False
+            self.load_workspace()
 
     def _show_no_webengine_error(self, layout: QVBoxLayout) -> None:
         lbl = QLabel(
@@ -232,7 +250,12 @@ class JupyterPanel(QWidget):
         """
         if not _WEBENGINE_AVAILABLE:
             return
-        self._browser.load(QUrl(self.jupyter_url))
+        if not self.isVisible():
+            # 标签页尚未展示：仅记下待加载，切到该页时在 showEvent 中惰性创建 WebEngine
+            self._pending_load = True
+            return
+        browser = self._ensure_browser()
+        browser.load(QUrl(self.jupyter_url))
 
     def update_url(self, new_url: str) -> None:
         """动态更新目标 URL 并重新加载"""
@@ -355,5 +378,7 @@ class JupyterPanel(QWidget):
         self._card.title_lbl.setText("🌌  正在重新连接 JupyterLab…")
         self._card.retry_btn.hide()
         self._card._spin_timer.start(120)
-        self._browser.hide()
+        browser = getattr(self, "_browser", None)
+        if browser is not None:
+            browser.hide()
         self.load_workspace()

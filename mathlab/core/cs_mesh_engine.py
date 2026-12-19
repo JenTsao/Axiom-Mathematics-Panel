@@ -20,34 +20,46 @@ logger = get_logger(__name__)
 FastMesh3D: Any = None
 CS_MESH_AVAILABLE = False
 _LOAD_ERROR = ""
+_cs_load_attempted = False
+_cs_load_lock = threading.Lock()
 
-try:
-    _DLL_DIR = os.path.abspath(
-        os.path.join(
-            os.path.dirname(__file__),
-            "..",
-            "..",
-            "MathLab.CSharpEngine",
-            "bin",
-            "Release",
-            "netstandard2.0",
-        )
-    )
-    if _DLL_DIR not in sys.path:
-        sys.path.append(_DLL_DIR)
 
-    os.environ.setdefault("PYTHONNET_RUNTIME", "coreclr")
+def _load_cs_mesh() -> None:
+    """按需加载 pythonnet / .NET 程序集（约 0.3s），首次调用 C# 引擎时才执行。"""
+    global _cs_load_attempted, FastMesh3D, CS_MESH_AVAILABLE, _LOAD_ERROR
+    if _cs_load_attempted:
+        return
+    with _cs_load_lock:
+        if _cs_load_attempted:
+            return
+        _cs_load_attempted = True
+        try:
+            _DLL_DIR = os.path.abspath(
+                os.path.join(
+                    os.path.dirname(__file__),
+                    "..",
+                    "..",
+                    "MathLab.CSharpEngine",
+                    "bin",
+                    "Release",
+                    "netstandard2.0",
+                )
+            )
+            if _DLL_DIR not in sys.path:
+                sys.path.append(_DLL_DIR)
 
-    import clr  # noqa: E402
+            os.environ.setdefault("PYTHONNET_RUNTIME", "coreclr")
 
-    clr.AddReference("MathLab.CSharpEngine")
-    from MathLab.CSharpEngine import FastMesh3D as _FastMesh3DClass
+            import clr  # noqa: E402
 
-    FastMesh3D = _FastMesh3DClass
-    CS_MESH_AVAILABLE = True
-except Exception as _load_exc:  # pragma: no cover - 取决于本机 .NET 环境
-    _LOAD_ERROR = str(_load_exc)
-    logger.warning("C# 3D 网格引擎不可用，3D 波纹曲面功能将不可用: %s", _LOAD_ERROR)
+            clr.AddReference("MathLab.CSharpEngine")
+            from MathLab.CSharpEngine import FastMesh3D as _FastMesh3DClass
+
+            FastMesh3D = _FastMesh3DClass
+            CS_MESH_AVAILABLE = True
+        except Exception as _load_exc:  # pragma: no cover - 取决于本机 .NET 环境
+            _LOAD_ERROR = str(_load_exc)
+            logger.warning("C# 3D 网格引擎不可用，3D 波纹曲面功能将不可用: %s", _LOAD_ERROR)
 
 
 class CsMeshEngine:
@@ -94,6 +106,7 @@ def get_cs_mesh_3d() -> Optional[CsMeshEngine]:
         或实例化失败时返回 None，调用方应跳过 3D 波纹渲染。
     """
     global _cs_mesh_singleton
+    _load_cs_mesh()
     if not CS_MESH_AVAILABLE:
         return None
     if _cs_mesh_singleton is not None:

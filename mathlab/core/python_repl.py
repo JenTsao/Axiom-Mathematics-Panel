@@ -3,11 +3,23 @@ from collections import deque
 from mathlab.core.sandbox import SandboxProcess
 from mathlab.utils.logger import get_logger
 
-# jedi 用于代码补全，缺失时降级为无补全（不阻塞启动）
-try:
-    import jedi
-except ImportError:
-    jedi = None
+# jedi 仅用于代码补全（导入约 0.17s），延迟到首次补全时加载；缺失时降级为无补全。
+jedi = None
+_jedi_loaded = False
+
+
+def _load_jedi():
+    global jedi, _jedi_loaded
+    if not _jedi_loaded:
+        _jedi_loaded = True
+        try:
+            import jedi as _jedi
+
+            jedi = _jedi
+        except ImportError:
+            jedi = None
+    return jedi
+
 
 logger = get_logger(__name__)
 
@@ -129,7 +141,7 @@ class PythonREPL:
         :param line: 光标所在行号 (从 1 开始)
         :param column: 光标所在列号 (从 0 开始)
         """
-        if jedi is None:
+        if not _load_jedi():
             return []
         try:
             # 沙箱模式下传入空命名空间，仅提供基础补全

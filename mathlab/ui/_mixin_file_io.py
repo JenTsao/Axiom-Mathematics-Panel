@@ -8,7 +8,6 @@ from PySide6.QtSvg import QSvgGenerator
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from mathlab.utils.i18n_manager import t
-from mathlab.utils.latex_renderer import export_canvas_to_latex
 from mathlab.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -173,6 +172,8 @@ class FileIOMixin:
         if not file_path.endswith(".tex"):
             file_path += ".tex"
         try:
+            from mathlab.utils.latex_renderer import export_canvas_to_latex
+
             latex_content = export_canvas_to_latex(list(self._objects_data.values()))
             with open(file_path, "w", encoding="utf-8") as f:
                 f.write(latex_content)

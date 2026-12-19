@@ -11,6 +11,8 @@
 ``AIManager`` 与三个 Agent 之间，改动任何一处都要在千行文件里定位。
 """
 
+from __future__ import annotations
+
 import importlib
 import json
 import uuid
@@ -53,22 +55,49 @@ if not QT_AVAILABLE:
     # Qt 绑定未打桩时兜底成 object；三个符号已声明为 Any，赋值不会触发类型冲突。
     QObject = QThread = Signal = object
 
-try:
-    from openai import (
-        APIConnectionError,
-        APIStatusError,
-        APITimeoutError,
-        AuthenticationError,
-        OpenAI,
-        RateLimitError,
-    )
+# openai SDK 仅在真正配置 AI 客户端 / 处理 SDK 异常时才需要；导入耗时约 1.7s，
+# 放在模块导入期会直接拖慢冷启动。这里按访问懒加载，同时保持兼容符号不变。
+_OPENAI_SYMBOLS = (
+    "APIConnectionError",
+    "APIStatusError",
+    "APITimeoutError",
+    "AuthenticationError",
+    "OpenAI",
+    "RateLimitError",
+)
+_openai_loaded = False
 
-    OPENAI_AVAILABLE = True
-except ImportError:
-    OPENAI_AVAILABLE = False
-    OpenAI = object  # type: ignore[assignment, misc]
-    AuthenticationError = APIConnectionError = Exception  # type: ignore[assignment, misc]
-    APIStatusError = APITimeoutError = RateLimitError = Exception  # type: ignore[assignment, misc]
+
+def _ensure_openai() -> None:
+    """按需导入 openai SDK，并回填兼容层全局符号（只执行一次）。"""
+    global _openai_loaded, OPENAI_AVAILABLE, OpenAI
+    global APIConnectionError, APIStatusError, APITimeoutError, AuthenticationError, RateLimitError
+    if _openai_loaded:
+        return
+    _openai_loaded = True
+    try:
+        from openai import (
+            APIConnectionError,
+            APIStatusError,
+            APITimeoutError,
+            AuthenticationError,
+            OpenAI,
+            RateLimitError,
+        )
+
+        OPENAI_AVAILABLE = True
+    except ImportError:
+        OPENAI_AVAILABLE = False
+        OpenAI = object  # type: ignore[assignment, misc]
+        AuthenticationError = APIConnectionError = Exception  # type: ignore[assignment, misc]
+        APIStatusError = APITimeoutError = RateLimitError = Exception  # type: ignore[assignment, misc]
+
+
+def __getattr__(name: str) -> Any:
+    if name == "OPENAI_AVAILABLE" or name in _OPENAI_SYMBOLS:
+        _ensure_openai()
+        return globals()[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def describe_api_error(exc: Exception) -> str:
@@ -83,6 +112,7 @@ def describe_api_error(exc: Exception) -> str:
     Returns:
         可直接展示给用户的中文短句。
     """
+    _ensure_openai()
     if isinstance(exc, AuthenticationError):
         return "API Key 无效或已过期，请在“偏好设置”里重新填写。"
     if isinstance(exc, RateLimitError):

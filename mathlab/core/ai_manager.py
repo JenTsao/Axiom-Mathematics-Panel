@@ -18,18 +18,11 @@ import numpy as np
 
 from mathlab.core.agent_memory import get_file_memory
 from mathlab.core.ai_engine_worker import (
-    OPENAI_AVAILABLE,
     QT_AVAILABLE,
     AIEngineWorker,
     AIState,
-    APIConnectionError,
-    APIStatusError,
-    APITimeoutError,
-    AuthenticationError,
-    OpenAI,
     QObject,
     QThread,
-    RateLimitError,
     Signal,
     describe_api_error,
 )
@@ -55,18 +48,17 @@ try:
 except ImportError:
     ONNX_AVAILABLE = False
 
-try:
-    import requests  # noqa: F401
-
+if importlib.util.find_spec("requests") is not None:
     REQUESTS_AVAILABLE = True
-except ImportError:
+else:
     REQUESTS_AVAILABLE = False
 
 logger = get_logger(__name__)
 
 # 向后兼容：历史代码与测试从 ai_manager 导入这些名字，re-export 以免改一处挂一片。
 # 其中 Qt / openai 系列来自 ai_engine_worker（兼容层的单一真源）。
-__all__ = [
+# openai 系列由 PEP 562 __getattr__ 按需解析，flake8 静态检查不到全局定义（F822）。
+__all__ = [  # noqa: F822
     "AIEngineWorker",
     "AIProvider",
     "AIRequestConfig",
@@ -95,18 +87,44 @@ __all__ = [
 ]
 
 
+_OPENAI_REEXPORTS = (
+    "OPENAI_AVAILABLE",
+    "OpenAI",
+    "APIConnectionError",
+    "APIStatusError",
+    "APITimeoutError",
+    "AuthenticationError",
+    "RateLimitError",
+)
+
+
+def _resolve_openai(name: str):
+    """按需解析 openai 兼容符号；优先取本模块全局（便于测试 monkeypatch）。"""
+    if name in globals():
+        return globals()[name]
+    from mathlab.core import ai_engine_worker
+
+    value = getattr(ai_engine_worker, name)
+    globals()[name] = value
+    return value
+
+
 def __getattr__(name: str):
     """PEP 562 延迟转发：``PlannerAgent`` 已迁到 ``planner_agent`` 模块。
 
     ``planner_agent`` 在顶层 import 本模块（取 ``BaseMathAgent`` / ``ResourceConfig``），
     所以本模块**不能**在顶层反向 import，否则成环。这里保留旧导入路径
     ``from mathlab.core.ai_manager import PlannerAgent``，等真正访问时再解析。
+
+    openai 相关兼容符号同样按需加载，避免 ``import openai`` 阻塞冷启动。
     """
     if name in ("PlannerAgent", "StepResultCollector"):
         import importlib
 
         module = importlib.import_module(".planner_agent", __package__)
         return getattr(module, name)
+    if name in _OPENAI_REEXPORTS:
+        return _resolve_openai(name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -209,10 +227,10 @@ class AIManager(QObject):
         base_url = settings.get("ai_base_url", "https://api.deepseek.com/v1")
         self.current_model = settings.get("ai_model", "deepseek-chat")
 
-        if api_key and OPENAI_AVAILABLE:
+        if api_key and _resolve_openai("OPENAI_AVAILABLE"):
             # [P1 修复] 显式设定超时与重试：默认 read timeout 600s 会让挂死的网关
             # 占据用户整整 10 分钟，且 SDK 默认不重试。
-            self.client = OpenAI(
+            self.client = _resolve_openai("OpenAI")(
                 api_key=api_key,
                 base_url=base_url,
                 timeout=(AI_CONNECT_TIMEOUT, AI_READ_TIMEOUT),

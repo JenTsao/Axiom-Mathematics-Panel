@@ -52,6 +52,11 @@ class ThreeJSViewerPlugin(MathLabPlugin):
         self.render_timer.start(16)  # ~60 FPS
 
     def _render_frame(self):
+        # 面板不可见时不驱动 3D 波纹：避免在后台空转 60FPS，也避免启动阶段
+        # 因首次渲染而触发 pythonnet / .NET 运行时加载（约 0.3s）。
+        if not self.web_view.isVisible():
+            return
+
         self.time_elapsed += 0.05
 
         engine = get_cs_mesh_3d()

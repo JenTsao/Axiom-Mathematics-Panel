@@ -1,25 +1,33 @@
+import importlib.util
 import io
 from collections import OrderedDict
 from functools import lru_cache
 
-try:
-    import matplotlib
-
-    # 强制使用无头后端(Agg)，防止 Matplotlib 弹窗与 Qt 主线程冲突
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    MATPLOTLIB_AVAILABLE = True
-except ImportError:
-    MATPLOTLIB_AVAILABLE = False
-
 from PySide6.QtCore import QByteArray
 from PySide6.QtSvg import QSvgRenderer
-from sympy import latex as sympy_latex
+
+# matplotlib / sympy 导入成本高（合计约 1.1s），仅探测可用性，真正渲染时再导入。
+MATPLOTLIB_AVAILABLE = importlib.util.find_spec("matplotlib") is not None
+_plt = None
+
+
+def _get_plt():
+    """按需导入 matplotlib（Agg 无头后端），防止与 Qt 主线程冲突。"""
+    global _plt
+    if _plt is None:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        _plt = plt
+    return _plt
 
 
 def render_expression(expr):
     try:
+        from sympy import latex as sympy_latex
+
         return sympy_latex(expr)
     except Exception:
         return str(expr)
@@ -50,6 +58,8 @@ def format_polygon(name, point_names):
 
 
 def format_equation(expr):
+    from sympy import latex as sympy_latex
+
     return rf"${sympy_latex(expr)}$"
 
 
@@ -129,6 +139,7 @@ def generate_latex_svg(latex_str, color="#0b1c30", font_size=12):
     if not MATPLOTLIB_AVAILABLE:
         return QByteArray()
 
+    plt = _get_plt()
     # 过滤掉首尾多余的 $ 符号，防止重复
     latex_str = latex_str.strip("$")
 

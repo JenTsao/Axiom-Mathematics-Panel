@@ -26,40 +26,52 @@ logger = get_logger(__name__)
 FastGeometry: Any = None
 CS_GEOMETRY_AVAILABLE = False
 _LOAD_ERROR = ""
+_cs_load_attempted = False
+_cs_load_lock = threading.Lock()
 
-try:
-    _DLL_DIR = os.path.abspath(
-        os.path.join(
-            os.path.dirname(__file__),
-            "..",
-            "..",
-            "MathLab.CSharpEngine",
-            "bin",
-            "Release",
-            "netstandard2.0",
-        )
-    )
-    if _DLL_DIR not in sys.path:
-        sys.path.append(_DLL_DIR)
 
-    os.environ.setdefault("PYTHONNET_RUNTIME", "coreclr")
+def _load_cs_geometry() -> None:
+    """按需加载 pythonnet / .NET 程序集（约 0.3s），首次调用 C# 引擎时才执行。"""
+    global _cs_load_attempted, FastGeometry, CS_GEOMETRY_AVAILABLE, _LOAD_ERROR
+    if _cs_load_attempted:
+        return
+    with _cs_load_lock:
+        if _cs_load_attempted:
+            return
+        _cs_load_attempted = True
+        try:
+            _DLL_DIR = os.path.abspath(
+                os.path.join(
+                    os.path.dirname(__file__),
+                    "..",
+                    "..",
+                    "MathLab.CSharpEngine",
+                    "bin",
+                    "Release",
+                    "netstandard2.0",
+                )
+            )
+            if _DLL_DIR not in sys.path:
+                sys.path.append(_DLL_DIR)
 
-    import clr  # noqa: E402
+            os.environ.setdefault("PYTHONNET_RUNTIME", "coreclr")
 
-    clr.AddReference("MathLab.CSharpEngine")
-    # pythonnet 动态程序集导入：AddReference 必须先于本程序集导入；且 MathLab 在
-    # Linux（大小写敏感）与 Windows（不敏感，会误命中 mathlab/ 包）会被 isort 归入
-    # 不同分组，跨平台排序结论相反，故冻结本块顺序，避免 CI 与本地互相回改。
-    # isort: off
-    from MathLab.CSharpEngine import FastGeometry as _FastGeometryClass
+            import clr  # noqa: E402
 
-    # isort: on
+            clr.AddReference("MathLab.CSharpEngine")
+            # pythonnet 动态程序集导入：AddReference 必须先于本程序集导入；且 MathLab 在
+            # Linux（大小写敏感）与 Windows（不敏感，会误命中 mathlab/ 包）会被 isort 归入
+            # 不同分组，跨平台排序结论相反，故冻结本块顺序，避免 CI 与本地互相回改。
+            # isort: off
+            from MathLab.CSharpEngine import FastGeometry as _FastGeometryClass
 
-    FastGeometry = _FastGeometryClass
-    CS_GEOMETRY_AVAILABLE = True
-except Exception as _load_exc:  # pragma: no cover - 取决于本机 .NET 环境
-    _LOAD_ERROR = str(_load_exc)
-    logger.warning("C# 几何引擎不可用，交点/圆锥曲线计算将走 Python 降级路径: %s", _LOAD_ERROR)
+            # isort: on
+
+            FastGeometry = _FastGeometryClass
+            CS_GEOMETRY_AVAILABLE = True
+        except Exception as _load_exc:  # pragma: no cover - 取决于本机 .NET 环境
+            _LOAD_ERROR = str(_load_exc)
+            logger.warning("C# 几何引擎不可用，交点/圆锥曲线计算将走 Python 降级路径: %s", _LOAD_ERROR)
 
 
 class CsGeometryEngine:
@@ -148,6 +160,7 @@ def get_cs_geometry() -> Optional[CsGeometryEngine]:
         实例化失败时返回 None，调用方应降级到纯 Python 几何计算。
     """
     global _cs_geometry_singleton
+    _load_cs_geometry()
     if not CS_GEOMETRY_AVAILABLE:
         return None
     if _cs_geometry_singleton is not None:

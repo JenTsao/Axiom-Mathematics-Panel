@@ -22,7 +22,6 @@ from mathlab.utils.theme_tokens import get_tokens
 from .command_bar import CommandBar
 from .fractal_gpu_panel import FractalGPUExplorer
 from .shortcut_registry import format_shortcut_hint
-from .signal_lab_panel import SignalLabPanel
 
 
 class MenusMixin:
@@ -239,6 +238,9 @@ class MenusMixin:
                 self.show_toast(t("toast.redone"), level="info", duration_ms=2200)
 
     def open_signal_lab(self):
+        # 信号实验室依赖 C# FFT 引擎（pythonnet），延迟到首次打开时再导入
+        from .signal_lab_panel import SignalLabPanel
+
         self.signal_lab = SignalLabPanel(self)
         self.signal_lab.show()
 

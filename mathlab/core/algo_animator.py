@@ -1,18 +1,24 @@
 import heapq
+import importlib.util
 import random
 from collections import deque
 
 from mathlab.utils.i18n_manager import t
 
-# [P0修复 Bug2] 引入 networkx 并做异常降级处理，防止未安装时整个模块崩溃
-try:
-    import networkx as nx
+# [P0修复 Bug2] networkx 仅在图算法首次使用时才导入（约 0.5s），
+# 启动阶段只做 find_spec 探测，避免拖慢冷启动。
+NX_AVAILABLE = importlib.util.find_spec("networkx") is not None
+nx = None
 
-    NX_AVAILABLE = True
-except ImportError:
-    nx = None
-    NX_AVAILABLE = False
-    print("[Warning] NetworkX is not installed. Graph algorithms (BFS/DFS/Dijkstra) will be disabled.")
+
+def _get_nx():
+    """按需加载 networkx；未安装时返回 None。"""
+    global nx
+    if nx is None and NX_AVAILABLE:
+        import networkx
+
+        nx = networkx
+    return nx
 
 
 class AlgoAnimator:
@@ -39,12 +45,12 @@ class AlgoAnimator:
                 # [P0修复 Bug2] 调用前检查 nx 是否可用
                 if not NX_AVAILABLE:
                     return False
-                params["graph"] = nx.erdos_renyi_graph(6, 0.5, directed=False)
+                params["graph"] = _get_nx().erdos_renyi_graph(6, 0.5, directed=False)
         elif algorithm_name == "dijkstra":
             if "graph" not in params:
                 if not NX_AVAILABLE:
                     return False
-                params["graph"] = nx.complete_graph(5)
+                params["graph"] = _get_nx().complete_graph(5)
                 # 为边设置随机权重
                 for u, v in params["graph"].edges():
                     params["graph"][u][v]["weight"] = random.randint(1, 10)
@@ -324,7 +330,7 @@ class AlgoAnimator:
             yield {"type": "error", "description": t("algo_vis.desc.error.nx_missing")}
             return
         if graph is None:
-            graph = nx.erdos_renyi_graph(6, 0.5, directed=False)
+            graph = _get_nx().erdos_renyi_graph(6, 0.5, directed=False)
 
         # 预计算：避免每步 yield 都重复 list() 转换
         _nodes = list(graph.nodes())
@@ -394,7 +400,7 @@ class AlgoAnimator:
             yield {"type": "error", "description": t("algo_vis.desc.error.nx_missing")}
             return
         if graph is None:
-            graph = nx.erdos_renyi_graph(6, 0.5, directed=False)
+            graph = _get_nx().erdos_renyi_graph(6, 0.5, directed=False)
 
         # 预计算：避免每步 yield 都重复 list() 转换
         _nodes = list(graph.nodes())
@@ -467,7 +473,7 @@ class AlgoAnimator:
             yield {"type": "error", "description": t("algo_vis.desc.error.nx_missing")}
             return
         if graph is None:
-            graph = nx.complete_graph(5)
+            graph = _get_nx().complete_graph(5)
 
         # 确保所有边有权重
         for u, v in graph.edges():

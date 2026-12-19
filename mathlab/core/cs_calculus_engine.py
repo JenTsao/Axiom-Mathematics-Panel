@@ -28,44 +28,56 @@ Double: Any = None
 Func: Any = None
 CS_CALCULUS_AVAILABLE = False
 _LOAD_ERROR = ""
+_cs_load_attempted = False
+_cs_load_lock = threading.Lock()
 
-try:
-    _DLL_DIR = os.path.abspath(
-        os.path.join(
-            os.path.dirname(__file__),
-            "..",
-            "..",
-            "MathLab.CSharpEngine",
-            "bin",
-            "Release",
-            "netstandard2.0",
-        )
-    )
-    if _DLL_DIR not in sys.path:
-        sys.path.append(_DLL_DIR)
 
-    os.environ.setdefault("PYTHONNET_RUNTIME", "coreclr")
+def _load_cs_calculus() -> None:
+    """按需加载 pythonnet / .NET 程序集（约 0.3s），首次调用 C# 引擎时才执行。"""
+    global _cs_load_attempted, FastCalculus, Double, Func, CS_CALCULUS_AVAILABLE, _LOAD_ERROR
+    if _cs_load_attempted:
+        return
+    with _cs_load_lock:
+        if _cs_load_attempted:
+            return
+        _cs_load_attempted = True
+        try:
+            _DLL_DIR = os.path.abspath(
+                os.path.join(
+                    os.path.dirname(__file__),
+                    "..",
+                    "..",
+                    "MathLab.CSharpEngine",
+                    "bin",
+                    "Release",
+                    "netstandard2.0",
+                )
+            )
+            if _DLL_DIR not in sys.path:
+                sys.path.append(_DLL_DIR)
 
-    import clr  # noqa: E402
+            os.environ.setdefault("PYTHONNET_RUNTIME", "coreclr")
 
-    clr.AddReference("MathLab.CSharpEngine")
-    # pythonnet 动态程序集导入：AddReference 必须先于本程序集导入；且 MathLab 在
-    # Linux（大小写敏感）与 Windows（不敏感，会误命中 mathlab/ 包）会被 isort 归入
-    # 不同分组，跨平台排序结论相反，故冻结本块顺序，避免 CI 与本地互相回改。
-    # isort: off
-    from MathLab.CSharpEngine import FastCalculus as _FastCalculusClass
-    from System import Double as _Double
-    from System import Func as _Func
+            import clr  # noqa: E402
 
-    # isort: on
+            clr.AddReference("MathLab.CSharpEngine")
+            # pythonnet 动态程序集导入：AddReference 必须先于本程序集导入；且 MathLab 在
+            # Linux（大小写敏感）与 Windows（不敏感，会误命中 mathlab/ 包）会被 isort 归入
+            # 不同分组，跨平台排序结论相反，故冻结本块顺序，避免 CI 与本地互相回改。
+            # isort: off
+            from MathLab.CSharpEngine import FastCalculus as _FastCalculusClass
+            from System import Double as _Double
+            from System import Func as _Func
 
-    FastCalculus = _FastCalculusClass
-    Double = _Double
-    Func = _Func
-    CS_CALCULUS_AVAILABLE = True
-except Exception as _load_exc:  # pragma: no cover - 取决于本机 .NET 环境
-    _LOAD_ERROR = str(_load_exc)
-    logger.warning("C# 微积分引擎不可用，定积分/微分将走 Python 降级路径: %s", _LOAD_ERROR)
+            # isort: on
+
+            FastCalculus = _FastCalculusClass
+            Double = _Double
+            Func = _Func
+            CS_CALCULUS_AVAILABLE = True
+        except Exception as _load_exc:  # pragma: no cover - 取决于本机 .NET 环境
+            _LOAD_ERROR = str(_load_exc)
+            logger.warning("C# 微积分引擎不可用，定积分/微分将走 Python 降级路径: %s", _LOAD_ERROR)
 
 
 class CsCalculusEngine:
@@ -114,6 +126,7 @@ def get_cs_calculus() -> Optional[CsCalculusEngine]:
         或实例化失败时返回 None，调用方应降级到纯 Python 数值积分。
     """
     global _cs_calculus_singleton
+    _load_cs_calculus()
     if not CS_CALCULUS_AVAILABLE:
         return None
     if _cs_calculus_singleton is not None:

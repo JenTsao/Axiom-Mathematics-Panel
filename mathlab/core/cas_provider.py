@@ -3,7 +3,6 @@ import re
 import threading
 from typing import TYPE_CHECKING, Any
 
-from mathlab.core.cs_calculus_engine import get_cs_calculus
 from mathlab.core.expression_guard import (
     default_transformations,
     safe_parse_expr,
@@ -489,6 +488,8 @@ class SmartCalculusSolver:
         # 优先呼叫 C# 底层跑 Gauss-Kronrod 自适应积分（容差 1e-10，1~2 毫秒）；
         # pythonnet / .NET 不可用时降级到 SciPy quad（同为自适应 Gauss-Kronrod，
         # 精度同级），保证缺 C# 环境的机器积分功能依然可用（P0 修复）。
+        from mathlab.core.cs_calculus_engine import get_cs_calculus
+
         engine = get_cs_calculus()
         if engine is not None:
             numeric_val = engine.integrate_adaptive(fast_py_func, a, b, tol=1e-10)

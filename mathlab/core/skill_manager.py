@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 import threading
@@ -13,14 +14,9 @@ except ImportError:
 
     logger = logging.getLogger(__name__)
 
-# 利用现有环境中的 sklearn 进行轻量级文本向量化
-try:
-    from sklearn.feature_extraction.text import TfidfVectorizer
-    from sklearn.metrics.pairwise import cosine_similarity
-
-    SKLEARN_AVAILABLE = True
-except ImportError:
-    SKLEARN_AVAILABLE = False
+# 仅探测是否可用（find_spec 不加载 sklearn）；真正的导入推迟到首次检索时，
+# 避免启动阶段付出约 1.3s 的 sklearn/scipy 导入成本。
+SKLEARN_AVAILABLE = importlib.util.find_spec("sklearn") is not None
 
 
 class SkillLibrary:
@@ -74,6 +70,9 @@ class SkillLibrary:
                 return [s for s in self.skills if any(word in s["intent"] for word in user_prompt.split())][:top_k]
 
             try:
+                from sklearn.feature_extraction.text import TfidfVectorizer
+                from sklearn.metrics.pairwise import cosine_similarity
+
                 corpus = [skill["intent"] for skill in self.skills]
 
                 # BUG 8 修复：延迟初始化并缓存 vectorizer 和 tfidf_matrix

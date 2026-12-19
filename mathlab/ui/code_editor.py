@@ -53,13 +53,17 @@ class EditorBackend(QObject):
             if result.get("status") == "error" or result.get("status") == "timeout":
                 error_list = self._parse_traceback(result.get("traceback", []))
                 js_cmd = f"setEditorErrors('{json.dumps(error_list)}');"
-                self.parent_widget.web_view.page().runJavaScript(js_cmd)
+                view = getattr(self.parent_widget, "web_view", None)
+                if view is not None:
+                    view.page().runJavaScript(js_cmd)
 
                 # 记录崩溃时的代码和错误，并触发悬浮按钮
                 error_msg = "\n".join(result.get("traceback", []))
                 self.error_occurred.emit(code, error_msg)
             else:
-                self.parent_widget.web_view.page().runJavaScript("setEditorErrors('[]');")
+                view = getattr(self.parent_widget, "web_view", None)
+                if view is not None:
+                    view.page().runJavaScript("setEditorErrors('[]');")
                 self.success_occurred.emit()
 
             self.execution_finished.emit(result)
@@ -128,6 +132,8 @@ class EditorBackend(QObject):
 
     def _fetch_ghost_text_worker(self, req_id, prefix, suffix):
         """在后台线程中调用大模型获取补全片段"""
+        if getattr(self.parent_widget, "web_view", None) is None:
+            return
         ai_mgr = self.parent_widget.ai_manager
         if not hasattr(ai_mgr, "client") or not ai_mgr.client:
             return
@@ -194,6 +200,9 @@ class AutocompleteTextEdit(QWidget):
 
     def setPlainText(self, text):
         self._cached_code = text
+        if self.web_view is None:
+            # WebEngine 尚未创建：仅缓存代码，视图创建后再同步
+            return
         escaped_text = json.dumps(text)
         self.web_view.page().runJavaScript(f"if (window.mathEditor) {{ window.mathEditor.setCode({escaped_text}); }}")
 
@@ -205,34 +214,55 @@ class AutocompleteTextEdit(QWidget):
 
     def _build_ui(self):
         # 使用绝对定位来放置悬浮按钮，因此主 Layout 不再管理它
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
 
-        self.web_view = QWebEngineView(self)
-        layout.addWidget(self.web_view)
-
-        self.channel = QWebChannel()
         self.backend = EditorBackend(self)
-        self.channel.registerObject("backend", self.backend)
-        self.web_view.page().setWebChannel(self.channel)
+        self.web_view = None
+        self.fix_btn = None
 
-        html_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "resources", "monaco.html"))
-        self.web_view.setUrl(QUrl.fromLocalFile(html_path))
-
-        # P1 Web 主题桥：加载完成与主题切换时同步 token 变量 / Monaco 主题
-        self.web_view.loadFinished.connect(self._on_web_load_finished)
+        # P1 Web 主题桥：主题切换时同步 token 变量 / Monaco 主题
         theme_signals.theme_changed.connect(self._on_theme_changed)
-
-        # --- 新增：智能修复悬浮按钮 ---
-        self.fix_btn = QPushButton("✨ AI 自动修复", self.web_view)
-        self.fix_btn.setObjectName("aiFixBtn")
-        self.fix_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.fix_btn.hide()  # 初始隐藏
-        self.fix_btn.clicked.connect(self._start_ai_fix)
 
         # 绑定后端信号
         self.backend.error_occurred.connect(self._on_execution_error)
         self.backend.success_occurred.connect(self._on_execution_success)
+
+    def _ensure_web_view(self):
+        """按需创建 Monaco WebEngine 视图（首次展示/写入代码时才初始化，冷启动不拉起 Chromium）。"""
+        if self.web_view is not None:
+            return self.web_view
+
+        view = QWebEngineView(self)
+        self._layout.addWidget(view)
+
+        self.channel = QWebChannel()
+        self.channel.registerObject("backend", self.backend)
+        view.page().setWebChannel(self.channel)
+
+        html_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "resources", "monaco.html"))
+        view.setUrl(QUrl.fromLocalFile(html_path))
+
+        # P1 Web 主题桥：加载完成与主题切换时同步 token 变量 / Monaco 主题
+        view.loadFinished.connect(self._on_web_load_finished)
+
+        # --- 新增：智能修复悬浮按钮 ---
+        fix_btn = QPushButton("✨ AI 自动修复", view)
+        fix_btn.setObjectName("aiFixBtn")
+        fix_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        fix_btn.hide()  # 初始隐藏
+        fix_btn.clicked.connect(self._start_ai_fix)
+        self.fix_btn = fix_btn
+
+        self.web_view = view
+        if self._cached_code:
+            escaped_text = json.dumps(self._cached_code)
+            view.page().runJavaScript(f"if (window.mathEditor) {{ window.mathEditor.setCode({escaped_text}); }}")
+        return view
+
+    def showEvent(self, event):  # noqa: N802 - Qt 命名约定
+        super().showEvent(event)
+        self._ensure_web_view()
 
     def _on_web_load_finished(self, ok: bool) -> None:
         if ok:
@@ -251,6 +281,8 @@ class AutocompleteTextEdit(QWidget):
     def resizeEvent(self, event):
         """保持悬浮按钮始终在编辑器右下角"""
         super().resizeEvent(event)
+        if self.fix_btn is None:
+            return
         btn_width, btn_height = 120, 30
         margin_x, margin_y = 30, 30
         self.fix_btn.setGeometry(
@@ -263,16 +295,19 @@ class AutocompleteTextEdit(QWidget):
     def _on_execution_error(self, code, error_msg):
         self._last_failed_code = code
         self._last_error_msg = error_msg
-        self.fix_btn.show()  # 代码报错，弹出修复按钮
+        if self.fix_btn is not None:
+            self.fix_btn.show()  # 代码报错，弹出修复按钮
 
     def _on_execution_success(self):
-        self.fix_btn.hide()  # 修复成功或执行成功，隐藏按钮
+        if self.fix_btn is not None:
+            self.fix_btn.hide()  # 修复成功或执行成功，隐藏按钮
 
     def _start_ai_fix(self):
         if not self.ai_manager:
             print("错误：AI Manager 未挂载至编辑器。")
             return
 
+        view = self._ensure_web_view()
         self.fix_btn.setText("修复中...")
         self.fix_btn.setEnabled(False)
         self._ai_buffer = ""
@@ -293,7 +328,7 @@ class AutocompleteTextEdit(QWidget):
 规则：只返回最终修复的 Python 代码块，必须用 `python 和 ` 包裹，不要输出任何多余的解释语言或 Markdown 结构。"""
 
         # 2. 清空编辑器，准备打字机渲染
-        self.web_view.page().runJavaScript("clearForAIFix();")
+        view.page().runJavaScript("clearForAIFix();")
 
         # 3. 调用 AI 引擎的流式接口
         self.ai_manager.ask(
@@ -313,16 +348,21 @@ class AutocompleteTextEdit(QWidget):
 
         # 每次清空并全量替换能避免因为正则截断导致的流式乱码问题
         escaped_code = json.dumps(display_text)
-        self.web_view.page().runJavaScript(f"window.mathEditor.editor.setValue({escaped_code});")
+        view = getattr(self, "web_view", None)
+        if view is not None:
+            view.page().runJavaScript(f"window.mathEditor.editor.setValue({escaped_code});")
 
     def _on_ai_finish(self):
-        self.fix_btn.setText("✨ AI 自动修复")
-        self.fix_btn.setEnabled(True)
-        self.fix_btn.hide()
+        if self.fix_btn is not None:
+            self.fix_btn.setText("✨ AI 自动修复")
+            self.fix_btn.setEnabled(True)
+            self.fix_btn.hide()
 
         # 修复完成后，自动帮你按下 Ctrl+Enter 验证代码
         # JS 层可以派发一个按键事件，或者我们直接在后端再调一次 execute_code
-        self.web_view.page().runJavaScript("getEditorContent();", self.backend.execute_code)
+        view = getattr(self, "web_view", None)
+        if view is not None:
+            view.page().runJavaScript("getEditorContent();", self.backend.execute_code)
 
     def _on_ai_error(self, err_msg):
         self.fix_btn.setText("✨ AI 自动修复")
