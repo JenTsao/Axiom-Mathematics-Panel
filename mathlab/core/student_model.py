@@ -578,3 +578,20 @@ class StudentModelManager:
                 except OSError:
                     pass
             logger.info(f"学生画像已重置: {student_id}")
+
+
+_shared_manager: Optional["StudentModelManager"] = None
+_shared_manager_lock = threading.Lock()
+
+
+def get_student_model_manager(storage_dir: str = None) -> "StudentModelManager":
+    """返回进程级共享的学生画像管理器。
+
+    首次调用时才会创建 ``~/.mathlab/student_profiles`` 目录；显式传入 ``storage_dir``
+    可改用其它目录（测试用临时目录，避免写用户目录）。
+    """
+    global _shared_manager
+    with _shared_manager_lock:
+        if _shared_manager is None:
+            _shared_manager = StudentModelManager(storage_dir)
+        return _shared_manager

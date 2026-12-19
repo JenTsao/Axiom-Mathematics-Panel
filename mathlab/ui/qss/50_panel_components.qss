@@ -80,6 +80,15 @@ QuizCardWidget QPushButton#submit[result="wrong"] {
     background-color: ${danger};
     color: ${fg_onAccent};
 }
+QuizCardWidget QPushButton#submit[result="partial"] {
+    background-color: ${warning};
+    color: ${fg_onAccent};
+}
+QuizCardWidget QLabel#quizResult {
+    color: ${fg_secondary};
+    font-size: 12px;
+    margin-top: 4px;
+}
 
 /* CodeEditor & MonacoCodeEditor */
 QPushButton#aiFixBtn {

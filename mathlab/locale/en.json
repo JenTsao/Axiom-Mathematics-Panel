@@ -587,5 +587,32 @@
     "ai_task_done": "AI task completed",
     "ai_task_failed": "AI task failed: {0}",
     "ai_worker_error": "Background task error: {0}"
+  },
+  "quiz": {
+    "knowledge_point": "Topic: ",
+    "general": "General",
+    "fill_blank_placeholder": "Enter your result...",
+    "short_answer_placeholder": "Write your reasoning or answer...",
+    "submit": "Submit",
+    "please_answer": "Answer the question before submitting.",
+    "ai_grading": "AI grading...",
+    "result_correct": "Correct!",
+    "result_wrong": "Incorrect",
+    "result_partial": "Partially correct",
+    "result_unavailable": "Grading unavailable",
+    "hint_is": "Hint: {hint}",
+    "next_step": "Next step: {hint}",
+    "answer_correct": "Your answer is correct.",
+    "answer_wrong": "Your answer is incorrect.",
+    "answer_unrecognized": "No valid option was recognized; answer with the option letter or its text.",
+    "partial_correct": "Some options are correct, but others are missing.",
+    "invalid_question": "The question data is incomplete and cannot be graded",
+    "needs_ai_grading": "Short answers are graded by AI.",
+    "ai_correct": "AI verdict: correct.",
+    "ai_partial": "AI verdict: partially correct.",
+    "ai_wrong": "AI verdict: incorrect.",
+    "ai_unavailable": "AI grading is unavailable. Retry later or check the API key settings.",
+    "correct_answer_is": "The correct answer is: {answer}",
+    "difficulty_unknown": "No answer history yet; start with basic questions."
   }
 }

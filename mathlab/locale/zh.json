@@ -587,5 +587,32 @@
     "ai_task_done": "AI 任务执行完成",
     "ai_task_failed": "AI 任务执行失败：{0}",
     "ai_worker_error": "后台运算出错：{0}"
+  },
+  "quiz": {
+    "knowledge_point": "考点：",
+    "general": "综合应用",
+    "fill_blank_placeholder": "请输入你的计算结果…",
+    "short_answer_placeholder": "请写下你的解题思路或答案…",
+    "submit": "提交答案",
+    "please_answer": "请先作答再提交。",
+    "ai_grading": "AI 判分中…",
+    "result_correct": "回答正确！",
+    "result_wrong": "回答错误",
+    "result_partial": "部分正确",
+    "result_unavailable": "暂时无法判分",
+    "hint_is": "提示：{hint}",
+    "next_step": "下一步建议：{hint}",
+    "answer_correct": "回答正确。",
+    "answer_wrong": "回答错误。",
+    "answer_unrecognized": "没有识别到有效选项，请按选项字母或原文作答。",
+    "partial_correct": "只选对了一部分，仍有遗漏的选项。",
+    "invalid_question": "题目数据不完整，无法判分",
+    "needs_ai_grading": "简答题需要由 AI 判分。",
+    "ai_correct": "AI 判定：回答正确。",
+    "ai_partial": "AI 判定：部分正确。",
+    "ai_wrong": "AI 判定：回答错误。",
+    "ai_unavailable": "AI 判分暂不可用，请稍后重试或检查 API Key 配置。",
+    "correct_answer_is": "正确答案是：{answer}",
+    "difficulty_unknown": "还没有答题记录，先从基础题开始。"
   }
 }

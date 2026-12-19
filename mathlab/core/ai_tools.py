@@ -185,17 +185,20 @@ QUIZ_GENERATOR_SCHEMA = {
                 },
                 "question_type": {
                     "type": "string",
-                    "enum": ["multiple_choice", "fill_in_blank"],
-                    "description": "题目类型：选择题 或 填空题",
+                    "enum": ["multiple_choice", "multiple_select", "fill_in_blank", "short_answer"],
+                    "description": "题目类型：单选 / 多选 / 填空 / 简答",
                 },
                 "options": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "如果是选择题，提供4个选项数组；如果是填空题，此项传空数组",
+                    "description": "选择题提供 2-6 个选项数组（不要带 A. B. 前缀）；填空题与简答传空数组",
                 },
                 "correct_answer": {
                     "type": "string",
-                    "description": "标准答案（如 'A' 或具体的计算数值）",
+                    "description": (
+                        "标准答案：单选题填选项字母（如 'A'）；多选题填字母串（如 'A,C'）；"
+                        "填空题填数值或公式；简答题填参考答案要点"
+                    ),
                 },
                 "explanation": {
                     "type": "string",
@@ -362,7 +365,8 @@ def tool_error(error: str) -> dict:
 
 _VALID_CMD_TYPES = {"add_point", "add_circle", "add_polygon", "add_segment"}
 _VALID_HIGHLIGHT_COLORS = {"red", "blue", "green", "orange"}
-_VALID_QUIZ_TYPES = {"multiple_choice", "fill_in_blank"}
+_VALID_QUIZ_TYPES = {"multiple_choice", "multiple_select", "fill_in_blank", "short_answer"}
+_CHOICE_QUIZ_TYPES = {"multiple_choice", "multiple_select"}
 _VALID_AGENT_IDS = {"planner", "general", "geometry", "quiz", "dataviz"}
 
 _MAX_COMMANDS = 200
@@ -488,7 +492,6 @@ def _validate_quiz(args: dict):
         "knowledge_point",
         "question_text",
         "question_type",
-        "correct_answer",
         "explanation",
     ]
     for field in required:
@@ -500,17 +503,23 @@ def _validate_quiz(args: dict):
     if qt not in _VALID_QUIZ_TYPES:
         return (
             False,
-            f"generate_math_quiz: question_type='{qt}' 无效，允许值: {_VALID_QUIZ_TYPES}",
+            f"generate_math_quiz: question_type='{qt}' 无效，允许值: {sorted(_VALID_QUIZ_TYPES)}",
         )
 
     options = args.get("options", [])
     if not isinstance(options, list):
         return False, "generate_math_quiz: 'options' 必须是数组"
-    if qt == "multiple_choice" and len(options) > _MAX_QUIZ_OPTIONS:
+    if any(not isinstance(opt, str) or not opt.strip() for opt in options):
+        return False, "generate_math_quiz: 'options' 含空选项或非字符串项"
+    if qt in _CHOICE_QUIZ_TYPES and not 2 <= len(options) <= _MAX_QUIZ_OPTIONS:
         return (
             False,
-            f"generate_math_quiz: 选项数量超限 ({len(options)} > {_MAX_QUIZ_OPTIONS})",
+            f"generate_math_quiz: 选择题选项数量须在 2 到 {_MAX_QUIZ_OPTIONS} 之间 (当前 {len(options)})",
         )
+
+    answer = args.get("correct_answer")
+    if not isinstance(answer, str) or not answer.strip():
+        return False, "generate_math_quiz: 'correct_answer' 必须是非空字符串"
 
     return True, ""
 

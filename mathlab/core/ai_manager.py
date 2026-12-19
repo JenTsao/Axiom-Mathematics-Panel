@@ -287,6 +287,51 @@ class AIManager(QObject):
             messages.insert(0, {"role": "system", "content": dynamic_system_prompt})
         return messages
 
+    def resolve_model(self, slot: Optional[str] = None) -> str:
+        """返回某个用途槽位应使用的模型名；槽位未配置时回退到默认对话模型。
+
+        Args:
+            slot: 模型槽位名（如 ``grading`` / ``course.outline``），``None`` 表示默认对话。
+
+        Returns:
+            模型名。
+        """
+        if not slot:
+            return self.current_model
+        slots = getattr(self, "_model_slots", None)
+        resolver = getattr(slots, "resolve_model", None)
+        if resolver is not None:
+            resolved = resolver(slot)
+            if resolved:
+                return resolved
+        return self.current_model
+
+    def complete(self, messages: list, temperature: float = 0.3, slot: Optional[str] = None) -> str:
+        """同步请求一次模型补全，供后台线程里的结构化生成、判分等任务使用。
+
+        不要在主线程调用：会阻塞 UI 直到模型返回。
+
+        Args:
+            messages: OpenAI 格式的消息列表。
+            temperature: 采样温度。
+            slot: 模型槽位名；``None`` 表示默认对话模型。
+
+        Returns:
+            模型输出的文本。
+
+        Raises:
+            RuntimeError: 未配置 API Key。
+            openai SDK 的异常: 原样抛出，由调用方转成可读错误。
+        """
+        if not self.client:
+            raise RuntimeError("AI client is not configured")
+        response = self.client.chat.completions.create(
+            model=self.resolve_model(slot),
+            messages=messages,
+            temperature=temperature,
+        )
+        return response.choices[0].message.content or ""
+
     def ask(
         self,
         user_prompt: str,
